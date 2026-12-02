@@ -7,6 +7,7 @@ import OccasionalCards from "../components/OccasionalCards";
 import QuotaBall from "../components/QuotaBall";
 import RodadaMista from "../components/RodadaMista";
 import RodadaMistaCard from "../components/RodadaMistaCard";
+import RafflePosCard from "../components/RafflePosCard";
 import Bilhetes from "./Bilhetes";
 import {
   Plus,
@@ -373,6 +374,11 @@ export default function Vender() {
       {/* Mesas de grupo e fichas temporárias — depois do cliente e da venda rápida */}
       <div className="mb-6">
         <RodadaMistaCard onOpen={() => setShowRodada(true)} refreshKey={cardsVersion} />
+      </div>
+
+      {/* Rifas & sorteios ao balcão */}
+      <div className="mb-6">
+        <RafflePosCard client={selectedClient} refreshKey={cardsVersion} />
       </div>
 
       {/* Fichas temporárias · Cliente Ocasional / Não Cliente (máx. 3 ativas) */}

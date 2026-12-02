@@ -2,7 +2,6 @@ import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import api, { euro } from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
-import { useLayout } from "../../context/LayoutContext";
 import {
   CurrencyEur,
   Package,
@@ -18,7 +17,6 @@ import {
   Coffee,
   Cake,
   Trophy,
-  SquaresFour,
   TrendUp,
   Truck,
 } from "@phosphor-icons/react";
@@ -126,7 +124,8 @@ function useGreeting(userName) {
   else if (h >= 19 || h < 5) greet = "Boa noite";
   const closingWarning = h >= 2 && h < 5;
   const hh = String(h).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0");
-  return { greet, hh, name: userName, closingWarning };
+  const dateLabel = now.toLocaleDateString("pt-PT", { weekday: "long", day: "numeric", month: "long" });
+  return { greet, hh, dateLabel, name: userName, closingWarning };
 }
 
 const PRESIDENT_MESSAGES = [
@@ -143,14 +142,22 @@ const getPresidentMessage = () => PRESIDENT_MESSAGES[new Date().getDay() % PRESI
 /* ---------- Blocos ---------- */
 function DashboardBanner() {
   const { user } = useAuth();
-  const { editing, canEdit, setEditing, resetPage } = useLayout();
   const greeting = useGreeting(user?.name || user?.email || "");
   return (
     <div className="bg-gradient-to-r from-amber-500/10 via-slate-900/60 to-green-500/10 border border-amber-500/20 rounded-xl p-5 md:p-6">
       <div className="flex items-start md:items-center justify-between gap-4 flex-wrap">
         <div>
-          <div className="text-[10px] font-bold uppercase tracking-[0.3em] text-amber-400/80">
-            {greeting.hh} · ARD Nespereira
+          <div className="flex items-baseline gap-2 flex-wrap">
+            <span
+              className="font-outfit text-xl sm:text-2xl font-bold tracking-tight text-amber-300 tabular-nums"
+              data-testid="dashboard-clock"
+              title="Hora local"
+            >
+              {greeting.hh}
+            </span>
+            <span className="text-[10px] font-bold uppercase tracking-[0.25em] text-amber-400/80" data-testid="dashboard-date">
+              {greeting.dateLabel} · ARD Nespereira
+            </span>
           </div>
           <h1 className="font-outfit text-2xl sm:text-3xl font-bold tracking-tight mt-1" data-testid="dashboard-greeting">
             {greeting.greet}, <span className="text-amber-300">{greeting.name}</span>!
@@ -159,33 +166,6 @@ function DashboardBanner() {
             {getPresidentMessage()}
           </p>
         </div>
-        {canEdit && (
-          <div className="flex items-center gap-2 flex-wrap">
-            <button
-              type="button"
-              onClick={() => setEditing(!editing)}
-              data-testid="dashboard-edit-cards"
-              title="Organizar os blocos: arrasta ou usa as setas; escolhe a aba para enviar um bloco para outra página"
-              className={`px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 border transition-colors ${
-                editing
-                  ? "bg-amber-500 text-slate-950 border-amber-500 hover:bg-amber-400"
-                  : "bg-slate-900/60 text-slate-300 border-slate-700 hover:bg-slate-800 hover:text-white"
-              }`}
-            >
-              <SquaresFour size={15} weight="duotone" /> {editing ? "Concluir" : "Editar cartões"}
-            </button>
-            {editing && (
-              <button
-                type="button"
-                onClick={() => resetPage(DASHBOARD_BLOCKS.map((b) => b.id))}
-                data-testid="dashboard-reset-cards"
-                className="px-3 py-2 rounded-lg text-xs font-bold bg-slate-900/60 text-slate-400 border border-slate-700 hover:text-white"
-              >
-                Repor ordem
-              </button>
-            )}
-          </div>
-        )}
       </div>
       {greeting.closingWarning && (
         <div className="mt-4 px-4 py-3 rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-200 text-sm font-bold flex items-center gap-2" data-testid="closing-warning">

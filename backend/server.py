@@ -5,6 +5,7 @@ ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
 import os
+import base64
 import calendar
 import logging
 import re
@@ -10334,7 +10335,7 @@ async def _lagarto_archive_context() -> str:
     return "\n".join(lines)
 
 
-async def _lagarto_answer(message: str, history: Optional[List[dict]]) -> str:
+async def _lagarto_answer(message: str, history: Optional[List[dict]], extra_prompt: str = "") -> str:
     """Pergunta à IA com o prompt restritivo da ARDN injetado."""
     msg = (message or "").strip()
     if not msg:
@@ -10358,7 +10359,7 @@ async def _lagarto_answer(message: str, history: Optional[List[dict]]) -> str:
             "parts": [{"text": text[:2000]}],
         })
     contents.append({"role": "user", "parts": [{"text": msg}]})
-    system_prompt = ARDN_SYSTEM_PROMPT + await _lagarto_archive_context()
+    system_prompt = ARDN_SYSTEM_PROMPT + (extra_prompt or "") + await _lagarto_archive_context()
     try:
         data = await asyncio.to_thread(_gemini_generate, api_key, ASSISTANT_MODEL, contents, system_prompt)
     except Exception as exc:
@@ -10371,21 +10372,418 @@ async def _lagarto_answer(message: str, history: Optional[List[dict]]) -> str:
     return reply
 
 
+# ---------- Lagarto Faz a Ponte (pedidos e ações a pedido do utilizador) ----------
+from types import SimpleNamespace
+
+LAGARTO_STAFF_ACTION_PROMPT = (
+    "\n\n--- MODO BALCÃO (staff) ---\n"
+    "Além de responder a perguntas, ajudas o staff a lançar pedidos e a tratar do bar. Tens abaixo "
+    "um retrato atual do POS (produtos, stock, dívidas, fornecedores). Usa SÓ esses dados.\n"
+    "Quando o utilizador pedir uma AÇÃO, responde APENAS com um objeto JSON válido, sem texto à volta:\n"
+    '{"reply":"frase curta a confirmar o que vais fazer",'
+    '"action":{"type":"order","client":"nº de sócio, nome ou id","items":[{"name":"nome do produto","quantity":2}],"note":"opcional"}}\n'
+    "Tipos de ação:\n"
+    '- "order": vender/registar consumos a um sócio/cliente. Identifica sempre o cliente.\n'
+    '- "writeoff": baixa de stock. {"type":"writeoff","product":"nome","quantity":1,"reason":"perda|danificado|validade|outro","note":"descrição"}\n'
+    '- "product": criar produto novo. {"type":"product","name":"...","price":1.5,"quantity":24,"category":"Bebida"}\n'
+    "Se faltar um dado essencial (cliente, produto ou quantidade), NÃO inventes: responde em texto "
+    "normal a pedir esse dado. Para perguntas (dívidas, saldos, consumos, stock, fornecedores, POS), "
+    "responde em texto normal, curto e com valores exatos.\n"
+)
+LAGARTO_SOCIO_ACTION_PROMPT = (
+    "\n\n--- PEDIDOS NA APP DO SÓCIO ---\n"
+    "O sócio pode pedir-te consumos para o balcão. Se a mensagem for um pedido de produtos, responde "
+    "APENAS com JSON válido, sem texto à volta:\n"
+    '{"reply":"frase curta a confirmar",'
+    '"action":{"type":"order","items":[{"name":"nome do produto","quantity":2}],"note":"opcional"}}\n'
+    "Usa apenas produtos da lista abaixo e nunca inventes quantidades. Se o sócio só estiver a fazer "
+    "uma pergunta, responde em texto normal. Não aceites pedidos de álcool de menores.\n"
+)
+
+
+def _lagarto_norm(value) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", str(value or "").lower()).strip()
+
+
+def _lagarto_parse_action(text: str) -> Optional[dict]:
+    """Extrai {reply, action} de uma resposta JSON do modelo (tolera code fences)."""
+    raw = (text or "").strip()
+    if "action" not in raw:
+        return None
+    if "```" in raw:
+        blocks = re.findall(r"```(?:json)?\s*(.*?)```", raw, flags=re.S)
+        if blocks:
+            raw = blocks[0].strip()
+    start, end = raw.find("{"), raw.rfind("}")
+    if start < 0 or end <= start:
+        return None
+    import json as _json
+    try:
+        data = _json.loads(raw[start:end + 1])
+    except Exception:
+        return None
+    if not isinstance(data, dict):
+        return None
+    action = data.get("action")
+    if not isinstance(action, dict) or not action.get("type"):
+        return None
+    return {"reply": str(data.get("reply") or "").strip(), "action": action}
+
+
+def _lagarto_resolve_product(name: str, products: List[dict]) -> Optional[dict]:
+    target = _lagarto_norm(name)
+    if not target:
+        return None
+    exact = [p for p in products if _lagarto_norm(p.get("name")) == target]
+    if exact:
+        return exact[0]
+    partial = [p for p in products if target in _lagarto_norm(p.get("name"))]
+    if partial:
+        return sorted(partial, key=lambda p: len(p.get("name") or ""))[0]
+    words = [w for w in target.split() if len(w) > 2]
+    if words:
+        scored = [p for p in products if all(w in _lagarto_norm(p.get("name")) for w in words)]
+        if scored:
+            return scored[0]
+    return None
+
+
+async def _lagarto_resolve_client(value: str) -> Optional[dict]:
+    value = str(value or "").strip()
+    if not value:
+        return None
+    clients = await db.clients.find({}, {"_id": 0, "pin_hash": 0}).to_list(3000)
+    direct = next((c for c in clients if c.get("id") == value), None)
+    if direct:
+        return direct
+    digits = re.sub(r"\D", "", value)
+    if digits:
+        by_number = next((c for c in clients if str(c.get("member_number") or "") == digits), None)
+        if by_number:
+            return by_number
+    target = _lagarto_norm(value)
+    exact = [c for c in clients if _lagarto_norm(c.get("name")) == target]
+    if exact:
+        return exact[0]
+    partial = [c for c in clients if target and target in _lagarto_norm(c.get("name"))]
+    return partial[0] if partial else None
+
+
+async def _lagarto_staff_context() -> str:
+    products = await db.products.find({}, {"_id": 0, "id": 1, "name": 1, "price": 1, "quantity": 1, "category": 1}).to_list(500)
+    lines = ["\n--- ESTADO ATUAL DO POS (dados reais) ---", "PRODUTOS (nome · preço · stock):"]
+    lines += [
+        f"- {p.get('name')} · {float(p.get('price') or 0):.2f} € · stock {int(p.get('quantity') or 0)}"
+        for p in products[:80]
+    ]
+    debtors = await db.clients.find(
+        {"balance": {"$gt": 0}}, {"_id": 0, "name": 1, "member_number": 1, "balance": 1}
+    ).sort("balance", -1).to_list(15)
+    if debtors:
+        lines.append("DÍVIDAS EM ABERTO (maiores):")
+        lines += [
+            f"- {d.get('name')}" + (f" (nº {d.get('member_number')})" if d.get("member_number") else "")
+            + f" · {float(d.get('balance') or 0):.2f} €"
+            for d in debtors
+        ]
+    consumers = await db.clients.find(
+        {"total_spent": {"$gt": 0}}, {"_id": 0, "name": 1, "member_number": 1, "total_spent": 1}
+    ).sort("total_spent", -1).to_list(5)
+    if consumers:
+        lines.append("MAIORES CONSUMOS:")
+        lines += [
+            f"- {c.get('name')}" + (f" (nº {c.get('member_number')})" if c.get("member_number") else "")
+            + f" · {float(c.get('total_spent') or 0):.2f} €"
+            for c in consumers
+        ]
+    suppliers = await db.suppliers.find(
+        {"balance": {"$gt": 0}}, {"_id": 0, "name": 1, "balance": 1}
+    ).sort("balance", -1).to_list(10)
+    if suppliers:
+        lines.append("DÍVIDAS A FORNECEDORES:")
+        lines += [f"- {s.get('name')} · {float(s.get('balance') or 0):.2f} €" for s in suppliers]
+    low = [p for p in products if int(p.get("quantity") or 0) <= 3]
+    if low:
+        lines.append("STOCK BAIXO: " + ", ".join(f"{p.get('name')} ({int(p.get('quantity') or 0)})" for p in low[:12]))
+    return "\n".join(lines)
+
+
+async def _lagarto_socio_context(socio: dict) -> str:
+    prods = await db.products.find(
+        {"unavailable": {"$ne": True}}, {"_id": 0, "name": 1, "price": 1, "quantity": 1}
+    ).sort("name", 1).to_list(300)
+    lines = ["\n--- PRODUTOS DISPONÍVEIS NO BAR (nome · preço) ---"]
+    lines += [f"- {p.get('name')} · {float(p.get('price') or 0):.2f} €" for p in prods[:120]]
+    lines.append(
+        f"\nSócio: {socio.get('name')} · nº {socio.get('member_number')} · "
+        f"saldo {float(socio.get('balance') or 0):.2f} € · pontos {int(socio.get('points') or 0)}"
+    )
+    return "\n".join(lines)
+
+
+async def _lagarto_prepare_action(action: dict, user: dict) -> dict:
+    """Resolve a ação pedida pelo staff e guarda uma proposta à espera de confirmação."""
+    kind = str(action.get("type") or "").lower()
+    products = await db.products.find({}, {"_id": 0}).to_list(500)
+    payload: dict = {}
+    summary = ""
+    if kind == "order":
+        client = await _lagarto_resolve_client(action.get("client"))
+        if not client:
+            raise HTTPException(status_code=400, detail="Não encontrei esse sócio/cliente. Indica o nº de sócio.")
+        items = []
+        for raw in action.get("items") or []:
+            prod = _lagarto_resolve_product(raw.get("name"), products)
+            qty = int(raw.get("quantity") or 0)
+            if not prod or qty <= 0:
+                raise HTTPException(status_code=400, detail=f"Não encontrei o produto «{raw.get('name')}»")
+            items.append({"product_id": prod["id"], "product_name": prod["name"],
+                          "unit_price": float(prod.get("price") or 0), "quantity": qty})
+        if not items:
+            raise HTTPException(status_code=400, detail="O pedido não tem produtos")
+        total = round(sum(i["unit_price"] * i["quantity"] for i in items), 2)
+        payload = {"client_id": client["id"], "client_name": client.get("name"),
+                   "items": items, "note": str(action.get("note") or "")[:300]}
+        summary = f"Pedido para {client.get('name')}: " + ", ".join(
+            f"{i['quantity']}× {i['product_name']}" for i in items
+        ) + f" · {total:.2f} €"
+    elif kind == "writeoff":
+        prod = _lagarto_resolve_product(action.get("product"), products)
+        if not prod:
+            raise HTTPException(status_code=400, detail=f"Não encontrei o produto «{action.get('product')}»")
+        qty = int(action.get("quantity") or 0)
+        reason = str(action.get("reason") or "perda").lower()
+        if qty <= 0:
+            raise HTTPException(status_code=400, detail="Quantidade de baixa inválida")
+        if reason not in ("danificado", "perda", "validade", "outro"):
+            reason = "outro"
+        payload = {"product_id": prod["id"], "product_name": prod["name"], "quantity": qty,
+                   "reason": reason, "note": str(action.get("note") or "Baixa pedida via Lagarto")[:400]}
+        summary = f"Baixa de stock: {qty}× {prod['name']} · {reason}"
+    elif kind == "product":
+        name = str(action.get("name") or "").strip()
+        if not name:
+            raise HTTPException(status_code=400, detail="Falta o nome do produto")
+        payload = {
+            "name": name[:120],
+            "price": round(float(action.get("price") or 0), 2),
+            "quantity": int(action.get("quantity") or 0),
+            "category": str(action.get("category") or "Bebida")[:60],
+        }
+        summary = f"Produto novo: {payload['name']} · {payload['price']:.2f} € · stock {payload['quantity']}"
+    else:
+        raise HTTPException(status_code=400, detail="Ação não reconhecida")
+    doc = {
+        "id": str(uuid.uuid4()),
+        "type": kind,
+        "payload": payload,
+        "summary": summary,
+        "status": "pending",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_by": user["email"],
+        "created_by_name": user.get("name") or user["email"],
+        "created_by_role": user.get("role"),
+        "requested_via": "lagarto",
+    }
+    await db.lagarto_actions.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@api_router.post("/lagarto/actions/{action_id}/confirm")
+async def confirm_lagarto_action(action_id: str, user: dict = Depends(get_current_user)):
+    action = await db.lagarto_actions.find_one({"id": action_id}, {"_id": 0})
+    if not action:
+        raise HTTPException(status_code=404, detail="Pedido do Lagarto não encontrado")
+    if action.get("status") != "pending":
+        raise HTTPException(status_code=400, detail="Este pedido já foi tratado")
+    payload = action.get("payload") or {}
+    result: dict = {"ok": True}
+    if action["type"] == "order":
+        client = await db.clients.find_one({"id": payload["client_id"]}, {"_id": 0, "pin_hash": 0})
+        if not client:
+            raise HTTPException(status_code=404, detail="Cliente não encontrado")
+        req_items = [SimpleNamespace(product_id=i["product_id"], quantity=int(i["quantity"]))
+                     for i in payload.get("items") or []]
+        line_items = await _build_request_line_items(req_items, client["id"], minor=_is_minor_client(client))
+        total = round(sum(li["subtotal"] for li in line_items), 2)
+        rid = str(uuid.uuid4())
+        note = payload.get("note") or ""
+        origin = f"via Lagarto, a pedido de {action.get('created_by_name')}"
+        await db.consumption_requests.insert_one({
+            "id": rid,
+            "client_id": client["id"],
+            "client_name": client.get("name"),
+            "items": line_items,
+            "total": total,
+            "note": (note + " · " + origin).strip(" ·")[:400],
+            "status": "pending",
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "decided_at": None,
+            "decided_by": None,
+            "sale_id": None,
+            "source": "lagarto",
+            "requested_by": action.get("created_by"),
+            "requested_by_name": action.get("created_by_name"),
+            "requested_by_role": action.get("created_by_role"),
+        })
+        result.update({"request_id": rid, "link": "/pedidos", "total": total})
+    elif action["type"] == "writeoff":
+        prod = await db.products.find_one({"id": payload["product_id"]}, {"_id": 0})
+        if not prod:
+            raise HTTPException(status_code=404, detail="Produto não encontrado")
+        qty = int(payload["quantity"])
+        if qty > int(prod.get("quantity") or 0):
+            raise HTTPException(status_code=400, detail="Stock insuficiente para esta baixa")
+        tx_no = await _next_tx_number()
+        await db.products.update_one({"id": prod["id"]}, {"$inc": {"quantity": -qty}})
+        await db.stock_writeoffs.insert_one({
+            "id": str(uuid.uuid4()),
+            "tx_number": tx_no,
+            "product_id": prod["id"],
+            "product_name": prod["name"],
+            "quantity": qty,
+            "unit_price": float(prod.get("price") or 0),
+            "value": round(float(prod.get("price") or 0) * qty, 2),
+            "reason": payload.get("reason") or "outro",
+            "note": (payload.get("note") or "Baixa via Lagarto")[:500],
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "user_email": user["email"],
+            "source": "lagarto",
+        })
+        result.update({"tx_number": tx_no})
+    elif action["type"] == "product":
+        pid = str(uuid.uuid4())
+        await db.products.insert_one({
+            "id": pid,
+            "name": payload["name"],
+            "price": float(payload["price"]),
+            "cost_price": 0.0,
+            "quantity": int(payload["quantity"]),
+            "low_stock_threshold": 5,
+            "category": payload.get("category") or "Bebida",
+            "image_url": None,
+            "is_quota": False,
+            "is_food": False,
+            "unavailable": False,
+            "is_house_account": False,
+            "supplier_id": None,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        })
+        result.update({"product_id": pid})
+    await db.lagarto_actions.update_one(
+        {"id": action_id},
+        {"$set": {"status": "confirmed", "decided_at": datetime.now(timezone.utc).isoformat(),
+                  "decided_by": user["email"]}},
+    )
+    await _audit("lagarto_action_confirm", user["email"], entity="lagarto_action", entity_id=action_id,
+                 summary=f"Lagarto: {action.get('summary')} · confirmado")
+    return result
+
+
+@api_router.post("/lagarto/actions/{action_id}/reject")
+async def reject_lagarto_action(action_id: str, user: dict = Depends(get_current_user)):
+    res = await db.lagarto_actions.update_one(
+        {"id": action_id, "status": "pending"},
+        {"$set": {"status": "rejected", "decided_at": datetime.now(timezone.utc).isoformat(),
+                  "decided_by": user["email"]}},
+    )
+    if res.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Pedido do Lagarto não encontrado")
+    return {"ok": True}
+
+
+async def _lagarto_client_link(message: str) -> Optional[dict]:
+    """Se a pergunta refere um sócio/cliente pelo nº, devolve a ficha para abrir e pagar."""
+    for digits in re.findall(r"(?:s[oó]cio|socio|cliente|n[ºo°])\s*\.?\s*(\d{1,5})", message or "", flags=re.I):
+        client = await db.clients.find_one(
+            {"member_number": digits}, {"_id": 0, "id": 1, "name": 1, "member_number": 1, "balance": 1}
+        )
+        if client:
+            return {"id": client["id"], "name": client.get("name"),
+                    "member_number": client.get("member_number"),
+                    "balance": float(client.get("balance") or 0)}
+    return None
+
+
 @api_router.post("/socio/ai-assistant")
 async def socio_ai_assistant(body: AssistantChatIn, socio: dict = Depends(get_current_socio)):
-    reply = await _lagarto_answer(body.message, body.history)
+    context = await _lagarto_socio_context(socio)
+    raw = await _lagarto_answer(body.message, body.history,
+                                extra_prompt=context + LAGARTO_SOCIO_ACTION_PROMPT)
+    parsed = _lagarto_parse_action(raw)
+    reply = (parsed or {}).get("reply") or raw
+    request = None
+    if parsed and str(parsed["action"].get("type")).lower() == "order":
+        try:
+            products = await db.products.find({}, {"_id": 0}).to_list(500)
+            items = []
+            for line in parsed["action"].get("items") or []:
+                prod = _lagarto_resolve_product(line.get("name"), products)
+                qty = int(line.get("quantity") or 0)
+                if prod and qty > 0:
+                    items.append(SimpleNamespace(product_id=prod["id"], quantity=qty))
+            if items:
+                line_items = await _build_request_line_items(items, socio["id"], minor=_is_minor_client(socio))
+                total = round(sum(li["subtotal"] for li in line_items), 2)
+                rid = str(uuid.uuid4())
+                request = {
+                    "id": rid,
+                    "client_id": socio["id"],
+                    "client_name": socio.get("name"),
+                    "items": line_items,
+                    "total": total,
+                    "note": "Pedido feito pelo Lagarto Amarelo na app do sócio",
+                    "status": "pending",
+                    "created_at": datetime.now(timezone.utc).isoformat(),
+                    "decided_at": None,
+                    "decided_by": None,
+                    "sale_id": None,
+                    "source": "lagarto",
+                    "requested_by": f"socio:{socio.get('member_number') or socio['id']}",
+                    "requested_by_name": socio.get("name"),
+                    "requested_by_role": "socio",
+                }
+                await db.consumption_requests.insert_one(request)
+                reply = (reply or "Pedido preparado.") + (
+                    f"\n\n✅ Pedido enviado ao balcão: "
+                    + ", ".join(f"{li['quantity']}× {li['product_name']}" for li in line_items)
+                    + f" · {total:.2f} €. O staff confirma e prepara."
+                )
+        except HTTPException as exc:
+            reply = (reply or "") + f"\n\n⚠️ {exc.detail}"
     await _audit("ai_assistant_socio", f"socio:{socio.get('member_number') or socio['id']}",
                  entity="client", entity_id=socio["id"],
                  summary=f"Lagarto Amarelo · pergunta de {socio.get('name')} · «{body.message.strip()[:90]}»")
-    return {"status": "success", "response": reply}
+    return {"status": "success", "response": reply, "request": request}
 
 
 @api_router.post("/ai-assistant")
 async def staff_ai_assistant(body: AssistantChatIn, user: dict = Depends(get_current_user)):
-    reply = await _lagarto_answer(body.message, body.history)
+    context = await _lagarto_staff_context()
+    raw = await _lagarto_answer(body.message, body.history,
+                                extra_prompt=context + LAGARTO_STAFF_ACTION_PROMPT)
+    parsed = _lagarto_parse_action(raw)
+    reply = (parsed or {}).get("reply") or raw
+    action = None
+    if parsed:
+        try:
+            action = await _lagarto_prepare_action(parsed["action"], user)
+        except HTTPException as exc:
+            reply = (reply or "") + f"\n\n⚠️ {exc.detail}"
+    client_link = None
+    if action and action.get("type") == "order":
+        c = await db.clients.find_one({"id": action["payload"]["client_id"]},
+                                      {"_id": 0, "id": 1, "name": 1, "member_number": 1, "balance": 1})
+        if c:
+            client_link = {"id": c["id"], "name": c.get("name"),
+                           "member_number": c.get("member_number"),
+                           "balance": float(c.get("balance") or 0)}
+    if not client_link:
+        client_link = await _lagarto_client_link(body.message)
     await _audit("ai_assistant_staff", user["email"], entity="user", entity_id=user.get("id"),
                  summary=f"Lagarto Amarelo · pergunta de {user.get('name') or user['email']} · «{body.message.strip()[:90]}»")
-    return {"status": "success", "response": reply}
+    return {"status": "success", "response": reply, "action": action, "client_link": client_link}
 
 
 # ---------- ARDN · Historial, Palmarés e Arquivo Documental ----------
@@ -10406,12 +10804,21 @@ CLUB_ARCHIVE_DEFAULT = {
 }
 
 
+ARCHIVE_LEGACY_KEYS = ("identity", "institutional", "heritage", "timeline", "squads", "results", "traditions")
+
+
 async def _club_archive_doc() -> dict:
     doc = await db.club_archive.find_one({"_id": "ardn"})
     if not doc:
         return {**CLUB_ARCHIVE_DEFAULT, "legacy": CLUB_LEGACY}
     doc.pop("_id", None)
-    return {**CLUB_ARCHIVE_DEFAULT, **doc, "legacy": CLUB_LEGACY}
+    # As secções oficiais (identidade, cronologia, plantéis, resultados, tradições)
+    # podem ser corrigidas/completadas pela direção; o que estiver gravado ganha.
+    legacy = {**CLUB_LEGACY}
+    for key in ARCHIVE_LEGACY_KEYS:
+        if doc.get(key):
+            legacy[key] = doc[key]
+    return {**CLUB_ARCHIVE_DEFAULT, **doc, "legacy": legacy}
 
 
 async def _seed_club_archive_history():
@@ -10436,6 +10843,144 @@ class ClubArchiveIn(BaseModel):
     history: Optional[str] = None
     palmares: Optional[List[dict]] = None
     documents: Optional[List[dict]] = None
+    identity: Optional[dict] = None
+    institutional: Optional[List[dict]] = None
+    heritage: Optional[List[dict]] = None
+    timeline: Optional[List[dict]] = None
+    squads: Optional[List[dict]] = None
+    results: Optional[List[dict]] = None
+    traditions: Optional[List[dict]] = None
+
+
+def _archive_text(value, limit: int = 600):
+    text = str(value or "").strip()
+    return text[:limit] or None
+
+
+def _archive_str_list(values, limit: int = 120) -> list:
+    if not isinstance(values, list):
+        return []
+    out = []
+    for v in values:
+        text = _archive_text(v, limit)
+        if text and text not in out:
+            out.append(text)
+    return out
+
+
+def _archive_identity(row) -> dict:
+    row = row if isinstance(row, dict) else {}
+    identity = {
+        key: _archive_text(row.get(key), 400)
+        for key in ("name", "short_name", "former_name", "nif", "founded", "address", "purpose")
+    }
+    identity["facts"] = [
+        {"label": _archive_text(f.get("label"), 120), "value": _archive_text(f.get("value"), 400)}
+        for f in (row.get("facts") or [])
+        if isinstance(f, dict) and _archive_text(f.get("label"), 120)
+    ]
+    return {k: v for k, v in identity.items() if v}
+
+
+def _archive_timeline(rows) -> list:
+    out = []
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        event = _archive_text(row.get("event"), 600)
+        if not event:
+            continue
+        out.append({"date": _archive_text(row.get("date"), 80), "event": event})
+    return out
+
+
+def _archive_squads(rows) -> list:
+    out = []
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        season = _archive_text(row.get("season"), 40)
+        if not season:
+            continue
+        groups = []
+        for g in row.get("groups") or []:
+            if not isinstance(g, dict):
+                continue
+            role = _archive_text(g.get("role"), 80)
+            players = _archive_str_list(g.get("players"))
+            if role or players:
+                groups.append({"role": role or "Plantel", "players": players})
+        out.append({
+            "season": season,
+            "president": _archive_text(row.get("president"), 120),
+            "coach": _archive_text(row.get("coach"), 120),
+            "staff": _archive_str_list(row.get("staff")),
+            "groups": groups,
+        })
+    return out
+
+
+def _archive_results(rows) -> list:
+    out = []
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        season = _archive_text(row.get("season"), 40)
+        if not season:
+            continue
+        matches = []
+        for m in row.get("matches") or []:
+            if not isinstance(m, dict):
+                continue
+            opponent = _archive_text(m.get("opponent"), 120)
+            if not opponent:
+                continue
+            result = str(m.get("result") or "V").strip().upper()
+            matches.append({
+                "round": _archive_text(m.get("round"), 40),
+                "venue": "F" if str(m.get("venue") or "C").strip().upper() == "F" else "C",
+                "opponent": opponent,
+                "score": _archive_text(m.get("score"), 40),
+                "result": result if result in ("V", "E", "D") else "V",
+            })
+        out.append({
+            "season": season,
+            "summary": _archive_text(row.get("summary"), 300),
+            "matches": matches,
+        })
+    return out
+
+
+def _archive_cards(rows) -> list:
+    out = []
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        title = _archive_text(row.get("title"), 160)
+        if not title:
+            continue
+        out.append({
+            "emoji": _archive_text(row.get("emoji"), 8),
+            "title": title,
+            "detail": _archive_text(row.get("detail"), 800),
+        })
+    return out
+
+
+def _archive_institutional(rows) -> list:
+    out = []
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        title = _archive_text(row.get("title"), 160)
+        if not title:
+            continue
+        out.append({
+            "title": title,
+            "date": _archive_text(row.get("date"), 80),
+            "detail": _archive_text(row.get("detail"), 800),
+        })
+    return out
 
 
 def _archive_rows(rows: Optional[List[dict]], fields: List[str]) -> list:
@@ -10464,6 +11009,7 @@ async def get_socio_club_archive(socio: dict = Depends(get_current_socio)):
 async def save_club_archive(body: ClubArchiveIn,
                             user: dict = Depends(require_role("admin", "presidente", "tesoureiro"))):
     """A direção mantém o historial, o palmarés e o arquivo documental."""
+    current = (await db.club_archive.find_one({"_id": "ardn"})) or {}
     doc = {
         "history": (body.history if body.history is not None else (await _club_archive_doc())["history"]),
         "palmares": _archive_rows(body.palmares, ["season", "competition", "result"]),
@@ -10471,11 +11017,454 @@ async def save_club_archive(body: ClubArchiveIn,
         "updated_at": datetime.now(timezone.utc).isoformat(),
         "updated_by": user["email"],
     }
+    # Secções oficiais editáveis (identidade, cronologia, plantéis, resultados, tradições)
+    cleaners = {
+        "identity": _archive_identity,
+        "institutional": _archive_institutional,
+        "heritage": _archive_cards,
+        "timeline": _archive_timeline,
+        "squads": _archive_squads,
+        "results": _archive_results,
+        "traditions": _archive_cards,
+    }
+    for key, cleaner in cleaners.items():
+        value = getattr(body, key)
+        if value is not None:
+            doc[key] = cleaner(value)
+        elif current.get(key):
+            doc[key] = current[key]
     await db.club_archive.find_one_and_replace({"_id": "ardn"}, {"_id": "ardn", **doc}, upsert=True)
     await _audit("club_archive_update", user["email"], entity="club_archive", entity_id="ardn",
                  summary=f"Arquivo do clube atualizado · {len(doc['palmares'])} entradas de palmarés · "
                          f"{len(doc['documents'])} documentos")
-    return {**doc, "legacy": CLUB_LEGACY}
+    return await _club_archive_doc()
+
+
+# ---------- Rifas digitais & sorteios instantâneos ARDN ----------
+RAFFLE_MAX_NUMBERS = 500
+
+
+class RaffleIn(BaseModel):
+    name: str
+    prize: str = ""
+    prize_image: Optional[str] = None
+    total_numbers: int = 50
+    price: float = 1.0
+    points_price: int = 0
+    draw_mode: str = "manual"  # manual | auto
+    note: Optional[str] = None
+
+
+class RaffleUpdateIn(BaseModel):
+    name: Optional[str] = None
+    prize: Optional[str] = None
+    prize_image: Optional[str] = None
+    draw_mode: Optional[str] = None
+    points_price: Optional[int] = None
+
+
+class RaffleBuyIn(BaseModel):
+    numbers: List[int]
+    payment: str = "account"  # account | points
+    client_id: Optional[str] = None
+    temp_name: Optional[str] = None
+
+
+class RaffleSocioBuyIn(BaseModel):
+    numbers: List[int]
+    payment: str = "account"  # account | points
+
+
+class RaffleVideoIn(BaseModel):
+    video_data: str
+
+
+def _raffle_short_name(name: str) -> str:
+    parts = [p for p in str(name or "").strip().split() if p]
+    if not parts:
+        return "Sócio"
+    if len(parts) == 1:
+        return parts[0]
+    return f"{parts[0]} {parts[-1][0]}."
+
+
+def _raffle_public(doc: dict, *, socio_id: Optional[str] = None, staff: bool = False) -> dict:
+    numbers = sorted(doc.get("numbers") or [], key=lambda n: n.get("number") or 0)
+    public_numbers = []
+    for n in numbers:
+        row = {
+            "number": n.get("number"),
+            "sold": True,
+            "mine": bool(socio_id and n.get("client_id") == socio_id),
+            "display": str(n.get("client_name") or n.get("temp_name") or "Sócio") if staff
+            else _raffle_short_name(n.get("temp_name") or n.get("client_name")),
+            "client_id": n.get("client_id") if staff else None,
+            "member_number": n.get("member_number") if staff else None,
+            "payment": n.get("payment"),
+            "sold_at": n.get("sold_at"),
+        }
+        public_numbers.append(row)
+    sold = len(public_numbers)
+    total = int(doc.get("total_numbers") or 0)
+    return {
+        "id": doc.get("id"),
+        "name": doc.get("name"),
+        "prize": doc.get("prize"),
+        "prize_image": doc.get("prize_image"),
+        "total_numbers": total,
+        "price": float(doc.get("price") or 0),
+        "points_price": int(doc.get("points_price") or 0),
+        "draw_mode": doc.get("draw_mode") or "manual",
+        "status": doc.get("status") or "open",
+        "note": doc.get("note"),
+        "numbers": public_numbers,
+        "sold_count": sold,
+        "available_count": max(total - sold, 0),
+        "winner": doc.get("winner"),
+        "created_at": doc.get("created_at"),
+        "created_by": doc.get("created_by"),
+        "drawn_at": doc.get("drawn_at"),
+        "has_video": bool(doc.get("video_data")),
+    }
+
+
+async def _raffle_notify_members(subject: str, message: str):
+    members = await db.clients.find(
+        {"is_member": True, "archived": {"$ne": True}}, {"_id": 0, "id": 1, "name": 1}
+    ).to_list(5000)
+    now = datetime.now(timezone.utc).isoformat()
+    docs = [{
+        "id": str(uuid.uuid4()),
+        "client_id": m["id"],
+        "client_name": m.get("name"),
+        "subject": subject,
+        "message": message,
+        "from_staff": True,
+        "reply": None,
+        "created_at": now,
+    } for m in members if m.get("id")]
+    if docs:
+        await db.socio_messages.insert_many(docs)
+    return len(docs)
+
+
+async def _draw_raffle(raffle_id: str, by: str, automatic: bool = False) -> dict:
+    raffle = await db.raffles.find_one({"id": raffle_id})
+    if not raffle:
+        raise HTTPException(status_code=404, detail="Rifa não encontrada")
+    if raffle.get("status") != "open":
+        raise HTTPException(status_code=400, detail="Esta rifa já foi sorteada")
+    sold = [n for n in (raffle.get("numbers") or []) if n.get("number") is not None]
+    if not sold:
+        raise HTTPException(status_code=400, detail="Ainda não há números vendidos")
+    winner = random.choice(sold)
+    now = datetime.now(timezone.utc).isoformat()
+    win = {
+        "number": winner.get("number"),
+        "client_id": winner.get("client_id"),
+        "client_name": winner.get("client_name"),
+        "member_number": winner.get("member_number"),
+        "display": _raffle_short_name(winner.get("temp_name") or winner.get("client_name")),
+        "drawn_at": now,
+        "automatic": automatic,
+    }
+    await db.raffles.update_one(
+        {"id": raffle_id, "status": "open"},
+        {"$set": {"status": "drawn", "winner": win, "drawn_at": now, "drawn_by": by}},
+    )
+    await _audit(
+        "raffle_draw", by, entity="raffle", entity_id=raffle_id,
+        summary=f"Sorteio «{raffle.get('name')}» · nº vencedor {win['number']} · {win['display']}"
+                + (" · automático" if automatic else ""),
+    )
+    await _raffle_notify_members(
+        f"🎉 Sorteio «{raffle.get('name')}» — número vencedor {win['number']}",
+        f"O número vencedor da rifa «{raffle.get('name')}» foi o {win['number']}, de {win['display']}. "
+        f"Prémio: {raffle.get('prize') or '—'}. Parabéns! 🦎",
+    )
+    await db.community_messages.insert_one({
+        "id": str(uuid.uuid4()),
+        "client_id": None,
+        "author_name": "Lagarto Amarelo 🦎",
+        "message": f"🎟️ Sorteio «{raffle.get('name')}»: o número vencedor é o {win['number']} "
+                   f"({win['display']}). Prémio: {raffle.get('prize') or '—'}. Parabéns!",
+        "original_masked": False,
+        "reply_to": None,
+        "status": "visible",
+        "reports": [],
+        "from_staff": True,
+        "created_at": now,
+    })
+    doc = await db.raffles.find_one({"id": raffle_id}, {"_id": 0, "video_data": 0})
+    return _raffle_public(doc, staff=True)
+
+
+async def _raffle_purchase(raffle: dict, client_doc: dict, numbers: List[int], payment: str,
+                           actor: str, temp_name: Optional[str] = None) -> dict:
+    rid = raffle["id"]
+    numbers = sorted({int(n) for n in numbers})
+    total_n = int(raffle.get("total_numbers") or 0)
+    if not numbers:
+        raise HTTPException(status_code=400, detail="Escolhe pelo menos um número")
+    if any(n < 1 or n > total_n for n in numbers):
+        raise HTTPException(status_code=400, detail="Número fora da grelha")
+    sold = {int(n.get("number")) for n in (raffle.get("numbers") or [])}
+    if any(n in sold for n in numbers):
+        raise HTTPException(status_code=409, detail="Um dos números já foi vendido — escolhe outros")
+
+    payment = (payment or "account").lower()
+    price = float(raffle.get("price") or 0)
+    points_unit = int(raffle.get("points_price") or 0)
+    total = round(price * len(numbers), 2)
+    points_cost = points_unit * len(numbers)
+
+    if payment == "points":
+        if points_unit <= 0:
+            raise HTTPException(status_code=400, detail="Esta rifa não aceita pagamento em pontos")
+        if not client_doc.get("is_member"):
+            raise HTTPException(status_code=400, detail="Só os sócios podem pagar com pontos")
+        if int(client_doc.get("points") or 0) < points_cost:
+            raise HTTPException(status_code=400, detail="Pontos insuficientes para esta compra")
+
+    now = datetime.now(timezone.utc).isoformat()
+    sale_id = None
+    if payment == "account":
+        sale_id = str(uuid.uuid4())
+        tx_no = await _next_tx_number()
+        sale_doc = {
+            "id": sale_id,
+            "tx_number": tx_no,
+            "client_id": client_doc["id"],
+            "client_name": client_doc.get("name") or temp_name or "Cliente",
+            "items": [{
+                "product_id": f"raffle-{rid}",
+                "product_name": f"Rifa «{raffle.get('name')}» · nº {n}",
+                "unit_price": price,
+                "quantity": 1,
+                "subtotal": price,
+            } for n in numbers],
+            "total": total,
+            "points_earned": 0,
+            "points_pending_before": float(client_doc.get("points_pending_value", 0) or 0),
+            "points_pending_after": float(client_doc.get("points_pending_value", 0) or 0),
+            "is_member_at_sale": bool(client_doc.get("is_member")),
+            "created_at": now,
+            "user_email": actor,
+            "source": "raffle",
+            "raffle_id": rid,
+        }
+        await db.sales.insert_one(sale_doc)
+        await db.clients.update_one(
+            {"id": client_doc["id"]},
+            {"$inc": {"balance": total, "total_spent": total}},
+        )
+    elif payment == "points":
+        await db.clients.update_one({"id": client_doc["id"]}, {"$inc": {"points": -points_cost}})
+        await _log_points(
+            client_doc["id"], -points_cost, "raffle", rid,
+            f"Rifa «{raffle.get('name')}» · números {', '.join(str(n) for n in numbers)}", actor,
+        )
+    else:
+        raise HTTPException(status_code=400, detail="Forma de pagamento inválida")
+
+    claimed = []
+    for n in numbers:
+        entry = {
+            "number": n,
+            "client_id": client_doc["id"],
+            "client_name": client_doc.get("name") or temp_name,
+            "member_number": client_doc.get("member_number"),
+            "temp_name": (temp_name or "").strip() or None,
+            "payment": payment,
+            "sale_id": sale_id,
+            "sold_by": actor,
+            "sold_at": now,
+        }
+        res = await db.raffles.update_one(
+            {"id": rid, "status": "open", "numbers.number": {"$ne": n}},
+            {"$push": {"numbers": entry}},
+        )
+        if res.modified_count != 1:
+            # Corrida com outra venda: devolve os números já reservados nesta operação
+            if claimed:
+                await db.raffles.update_one(
+                    {"id": rid}, {"$pull": {"numbers": {"number": {"$in": claimed}}}}
+                )
+            raise HTTPException(status_code=409, detail=f"O número {n} já foi vendido — tenta outros")
+        claimed.append(n)
+
+    await _audit(
+        "raffle_sale", actor, entity="raffle", entity_id=rid,
+        summary=f"Rifa «{raffle.get('name')}» · {len(numbers)} número(s) "
+                f"({', '.join(str(n) for n in numbers)}) · {total:.2f} €"
+                + (f" · pago com {points_cost} pontos" if payment == "points" else " · conta corrente")
+                + (f" · cliente {client_doc.get('name')}" if client_doc.get("name") else ""),
+    )
+    doc = await db.raffles.find_one({"id": rid}, {"_id": 0, "video_data": 0})
+    if (doc.get("draw_mode") or "manual") == "auto" and len(doc.get("numbers") or []) >= int(doc.get("total_numbers") or 0):
+        await _draw_raffle(rid, actor, automatic=True)
+        doc = await db.raffles.find_one({"id": rid}, {"_id": 0, "video_data": 0})
+        return {"raffle": _raffle_public(doc, socio_id=client_doc["id"]), "drawn": True,
+                "total": total, "numbers": numbers, "sale_id": sale_id}
+    return {"raffle": _raffle_public(doc, socio_id=client_doc["id"]), "drawn": False, "total": total,
+            "numbers": numbers, "sale_id": sale_id}
+
+
+@api_router.get("/raffles")
+async def list_raffles(user: dict = Depends(get_current_user)):
+    items = await db.raffles.find({}, {"_id": 0, "video_data": 0}).sort("created_at", -1).to_list(200)
+    return [_raffle_public(r, staff=True) for r in items]
+
+
+@api_router.post("/raffles")
+async def create_raffle(body: RaffleIn, user: dict = Depends(require_role("admin", "tesoureiro", "presidente"))):
+    name = (body.name or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Dá um nome à rifa")
+    if body.total_numbers < 2 or body.total_numbers > RAFFLE_MAX_NUMBERS:
+        raise HTTPException(status_code=400, detail=f"A grelha deve ter entre 2 e {RAFFLE_MAX_NUMBERS} números")
+    if body.price < 0 or body.points_price < 0:
+        raise HTTPException(status_code=400, detail="Preço inválido")
+    image = body.prize_image or None
+    if image and len(image) > 2_500_000:
+        raise HTTPException(status_code=400, detail="Fotografia do prémio demasiado grande")
+    doc = {
+        "id": str(uuid.uuid4()),
+        "name": name[:120],
+        "prize": (body.prize or "").strip()[:200],
+        "prize_image": image,
+        "total_numbers": int(body.total_numbers),
+        "price": round(float(body.price), 2),
+        "points_price": int(body.points_price),
+        "draw_mode": "auto" if (body.draw_mode or "").lower() == "auto" else "manual",
+        "note": (body.note or "").strip()[:400] or None,
+        "status": "open",
+        "numbers": [],
+        "winner": None,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_by": user["email"],
+        "drawn_at": None,
+    }
+    await db.raffles.insert_one(doc)
+    await _audit("raffle_create", user["email"], entity="raffle", entity_id=doc["id"],
+                 summary=f"Nova rifa «{name}» · {doc['total_numbers']} números · {doc['price']:.2f} €")
+    await _raffle_notify_members(
+        "🎟️ Nova rifa no balcão!",
+        f"«{name}» — {doc['prize'] or 'prémio a anunciar'}. "
+        f"{doc['price']:.2f} € por número"
+        + (f" ou {doc['points_price']} pontos." if doc["points_price"] else ".")
+        + " Já disponível na app do sócio.",
+    )
+    doc.pop("_id", None)
+    return _raffle_public(doc, staff=True)
+
+
+@api_router.put("/raffles/{raffle_id}")
+async def update_raffle(raffle_id: str, body: RaffleUpdateIn,
+                        user: dict = Depends(require_role("admin", "tesoureiro", "presidente"))):
+    update = {k: v for k, v in body.model_dump().items() if v is not None}
+    if "draw_mode" in update:
+        update["draw_mode"] = "auto" if str(update["draw_mode"]).lower() == "auto" else "manual"
+    if not update:
+        raise HTTPException(status_code=400, detail="Nada para atualizar")
+    res = await db.raffles.update_one({"id": raffle_id}, {"$set": update})
+    if res.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Rifa não encontrada")
+    doc = await db.raffles.find_one({"id": raffle_id}, {"_id": 0, "video_data": 0})
+    return _raffle_public(doc, staff=True)
+
+
+@api_router.delete("/raffles/{raffle_id}")
+async def delete_raffle(raffle_id: str, user: dict = Depends(require_role("admin"))):
+    raffle = await db.raffles.find_one({"id": raffle_id}, {"_id": 0})
+    if not raffle:
+        raise HTTPException(status_code=404, detail="Rifa não encontrada")
+    if raffle.get("numbers"):
+        raise HTTPException(status_code=400, detail="Já há números vendidos — não podes apagar esta rifa")
+    await db.raffles.delete_one({"id": raffle_id})
+    await _audit("raffle_delete", user["email"], entity="raffle", entity_id=raffle_id,
+                 summary=f"Rifa «{raffle.get('name')}» apagada")
+    return {"ok": True}
+
+
+@api_router.post("/raffles/{raffle_id}/sell")
+async def sell_raffle_numbers(raffle_id: str, body: RaffleBuyIn, user: dict = Depends(get_current_user)):
+    raffle = await db.raffles.find_one({"id": raffle_id}, {"_id": 0})
+    if not raffle:
+        raise HTTPException(status_code=404, detail="Rifa não encontrada")
+    if not body.client_id:
+        raise HTTPException(status_code=400, detail="Escolhe o cliente/sócio")
+    client_doc = await db.clients.find_one({"id": body.client_id}, {"_id": 0, "pin_hash": 0})
+    if not client_doc:
+        raise HTTPException(status_code=404, detail="Cliente não encontrado")
+    return await _raffle_purchase(raffle, client_doc, body.numbers, body.payment, user["email"],
+                                  temp_name=body.temp_name)
+
+
+@api_router.post("/raffles/{raffle_id}/draw")
+async def draw_raffle(raffle_id: str, user: dict = Depends(require_role("admin", "tesoureiro", "presidente", "funcionario"))):
+    return await _draw_raffle(raffle_id, user["email"], automatic=False)
+
+
+@api_router.post("/raffles/{raffle_id}/video")
+async def save_raffle_video(raffle_id: str, body: RaffleVideoIn, user: dict = Depends(get_current_user)):
+    raffle = await db.raffles.find_one({"id": raffle_id}, {"_id": 0, "id": 1})
+    if not raffle:
+        raise HTTPException(status_code=404, detail="Rifa não encontrada")
+    data = body.video_data or ""
+    if data.startswith("data:"):
+        data = data.split(",", 1)[-1]
+    if not data:
+        raise HTTPException(status_code=400, detail="Vídeo vazio")
+    if len(data) > 10_000_000:
+        raise HTTPException(status_code=400, detail="Vídeo demasiado grande para guardar")
+    await db.raffles.update_one({"id": raffle_id}, {"$set": {"video_data": data}})
+    await _audit("raffle_video", user["email"], entity="raffle", entity_id=raffle_id,
+                 summary="Vídeo do sorteio guardado para consulta dos sócios")
+    return {"ok": True, "has_video": True}
+
+
+@api_router.get("/raffles/{raffle_id}/video")
+async def get_raffle_video(raffle_id: str, request: Request):
+    try:
+        await get_current_user(request)
+    except HTTPException:
+        await get_current_socio(request)
+    raffle = await db.raffles.find_one({"id": raffle_id}, {"_id": 0, "video_data": 1})
+    if not raffle or not raffle.get("video_data"):
+        raise HTTPException(status_code=404, detail="Sem vídeo do sorteio")
+    try:
+        raw = base64.b64decode(raffle["video_data"])
+    except Exception:
+        raise HTTPException(status_code=404, detail="Vídeo indisponível")
+    return Response(content=raw, media_type="video/webm",
+                    headers={"Content-Disposition": "inline", "Cache-Control": "private, max-age=3600"})
+
+
+@api_router.get("/socio/raffles")
+async def socio_raffles(socio: dict = Depends(get_current_socio)):
+    open_docs = await db.raffles.find(
+        {"status": "open"}, {"_id": 0, "video_data": 0}
+    ).sort("created_at", -1).to_list(50)
+    drawn_docs = await db.raffles.find(
+        {"status": "drawn"}, {"_id": 0, "video_data": 0}
+    ).sort("drawn_at", -1).to_list(20)
+    return {
+        "open": [_raffle_public(r, socio_id=socio["id"]) for r in open_docs],
+        "history": [_raffle_public(r, socio_id=socio["id"]) for r in drawn_docs],
+        "points": int(socio.get("points") or 0),
+    }
+
+
+@api_router.post("/socio/raffles/{raffle_id}/buy")
+async def socio_buy_raffle(raffle_id: str, body: RaffleSocioBuyIn, socio: dict = Depends(get_current_socio)):
+    raffle = await db.raffles.find_one({"id": raffle_id}, {"_id": 0})
+    if not raffle:
+        raise HTTPException(status_code=404, detail="Rifa não encontrada")
+    client_doc = await db.clients.find_one({"id": socio["id"]}, {"_id": 0, "pin_hash": 0})
+    if not client_doc:
+        raise HTTPException(status_code=404, detail="Sócio não encontrado")
+    return await _raffle_purchase(raffle, client_doc, body.numbers, body.payment, "app:socio")
 
 
 # ---------- Mount ----------

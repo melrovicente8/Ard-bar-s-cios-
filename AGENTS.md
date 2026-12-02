@@ -168,3 +168,34 @@ docker compose -f docker-compose.base44.yml up -d
 - As vendas criadas ficam com `simulation: true` e `source: "simulation"` (mostradas como **Simulação (teste)** em Transações), somam ao `balance` do cliente e **não** mexem no stock, pontos ou presenças. Atribuem `tx_number` real (deixam buraco na numeração quando removidas).
 - `GET /api/simulations/consumption` dá o resumo (nº/total/clientes) e `DELETE /api/simulations/consumption` remove **todas** as vendas de simulação e devolve os saldos (`$inc balance` negativo). Ações registadas no Audit Log (`simulation_create` / `simulation_clear`).
 - `POST /api/simulations/consumption/commit` (botão **Tornar efetiva**, `simulation-commit`) converte as simulações em consumos reais: abate o stock dos itens, atribui pontos (`_compute_points_with_rollover` + `_log_points`), soma a `total_spent` e marca presença; o `balance` já tinha sido somado. As vendas deixam `simulation`, ficam `simulation_committed: true` e `source: "simulation_committed"` (Transações: "Simulação efetivada"). Audit `simulation_commit`; sem simulações devolve 400.
+
+## Dashboard · cabeçalho e organização
+- O botão **Editar cartões** (`dashboard-edit-cards`) saiu do cartão da saudação; a organização dos blocos faz-se só pelo botão `layout-edit-btn`, no cabeçalho da sidebar debaixo do cadeado.
+- O banner mostra a hora em destaque (`dashboard-clock`) e a data por extenso (`dashboard-date`), além da saudação.
+
+## Dívidas em aberto (`/dividas`)
+- Cada linha tem **Pagamento** (`debtor-quick-pay-<id>`) que abre o `PaymentModal` sem sair da página (carrega `GET /api/clients/{id}`, usa `debts` para saber as vendas em aberto).
+- Ordenação em `dividas-sort`: dívida maior/menor, data mais recente/antiga e nome.
+
+## Historial e Palmarés editável
+- `PUT /api/club-archive` aceita agora `identity`, `institutional`, `heritage`, `timeline`, `squads`, `results` e `traditions` (além de `history`, `palmares`, `documents`). Os dados gravados em `db.club_archive` sobrepõem-se ao arquivo estático (`CLUB_LEGACY`) e voltam dentro de `legacy` no GET.
+- No frontend, com `canEdit`, cada aba histórica tem editor próprio (`src/components/ClubArchiveSections.jsx`) com remover/acrescentar em todos os itens.
+
+## Rifas & Sorteios
+- Página `/rifas` (`nav-rifas`, staff) + cartão no POS (`RafflePosCard` em `/vender`) + `SocioRaffles` no portal do sócio.
+- `db.raffles`: `{name, prize, prize_image, total_numbers, price, points_price, draw_mode, status, numbers[], winner, video_data}`. `numbers` guarda `{number, client_id, client_name, member_number, temp_name, payment, sale_id, sold_at}`.
+- Endpoints staff: `GET/POST /api/raffles`, `PUT/DELETE /api/raffles/{id}`, `POST /raffles/{id}/sell` (qualquer staff; `payment` `account`|`points`), `POST /raffles/{id}/draw`, `POST /raffles/{id}/video` e `GET /raffles/{id}/video` (staff ou sócio autenticado).
+- Sócio: `GET /api/socio/raffles` (abertas + 20 últimas sorteadas, nomes reduzidos) e `POST /api/socio/raffles/{id}/buy` (`account`|`points`). Os números são reservados com `update_one` condicional (`numbers.number $ne n`), pelo que não há duplicações; falha → 409.
+- Compra na conta cria uma venda `source: "raffle"` (aparece em Transações e na dívida); compra com pontos desconta `points` e regista em `points_history` (`source: "raffle"`).
+- Sorteio: só entre números vendidos; grava `winner`, audit `raffle_draw`, envia notificação a todos os sócios (`socio_messages`) e publica no mural (`community_messages`) como "Lagarto Amarelo 🦎". `draw_mode: "auto"` sorteia quando o último número é vendido.
+- Vídeo: o ecrã `RaffleDraw` anima uma tômbola em `<canvas>`, grava com `MediaRecorder` (webm) e envia em base64 para `video_data` (máx. 10 MB); os sócios veem em `GET /raffles/{id}/video`.
+
+## Lagarto Faz a Ponte
+- `POST /api/ai-assistant` (staff) e `POST /api/socio/ai-assistant` recebem contexto real (produtos/stock, dívidas, consumos, fornecedores) e o modelo pode devolver `{reply, action}` em JSON.
+- Ações staff (`db.lagarto_actions`): `order` (cliente + produtos), `writeoff` (produto/quantidade/motivo) e `product` (produto novo). Ficam `pending` e só executam em `POST /api/lagarto/actions/{id}/confirm` (ou `reject`). Um pedido confirmado cria `consumption_requests` com `source: "lagarto"`, `requested_by_name` e nota "via Lagarto, a pedido de …", entrando na fila de `/pedidos`.
+- Ações do sócio: pedidos de consumo são criados diretamente em `consumption_requests` (`source: "lagarto"`), pendentes de aprovação do staff.
+- Quando a mensagem refere "sócio 88"/"nº 88", a resposta inclui `client_link` com a ficha para abrir e registar pagamento.
+
+## Rodada Mista · toggle e modo fácil
+- O interruptor `rodada-app-toggle-vender` está no cartão **Mesa de grupo · Rodada Mista** em `/vender` (só admin), além do de `/clientes`; ambos usam `PUT /api/club/rodada-mista-settings`.
+- O modal `RodadaMista` abre em **Modo fácil** (`rodada-easy`): escolher quem paga + forma de pagamento → "Uma pessoa paga tudo" liquida todas as rodadas em aberto; "Dividir por todos" faz a divisão em partes iguais. "Escolher consumos um a um" abre o modo completo (`rodada-mode-toggle`).

@@ -2,15 +2,18 @@ import React, { useCallback, useEffect, useState } from "react";
 import api, { euro, formatApiErrorDetail } from "../lib/api";
 import { BeerStein, Users, ArrowRight, PencilSimple, Check, X } from "@phosphor-icons/react";
 import { toast } from "sonner";
+import { useAuth } from "../context/AuthContext";
 
 /**
  * Cartão "Rodada Mista" na aba Vender — mesmo formato do cartão de Cliente Ocasional.
  * Mostra as mesas de grupo abertas, permite renomear e abre o balcão da Rodada Mista.
  */
 export default function RodadaMistaCard({ onOpen, refreshKey = 0 }) {
+  const { user } = useAuth();
   const [tables, setTables] = useState([]);
   const [editingId, setEditingId] = useState(null);
   const [draft, setDraft] = useState("");
+  const [appEnabled, setAppEnabled] = useState(true);
 
   const load = useCallback(() => {
     api.get("/group-tables", { params: { status_filter: "open" } })
@@ -19,6 +22,22 @@ export default function RodadaMistaCard({ onOpen, refreshKey = 0 }) {
   }, []);
 
   useEffect(() => { load(); }, [load, refreshKey]);
+
+  useEffect(() => {
+    api.get("/club/rodada-mista-settings")
+      .then(({ data }) => setAppEnabled(!!data.enabled))
+      .catch(() => {});
+  }, []);
+
+  const toggleApp = async () => {
+    try {
+      const { data } = await api.put("/club/rodada-mista-settings", { enabled: !appEnabled });
+      setAppEnabled(!!data.enabled);
+      toast.success(data.enabled ? "Rodada Mista ativa na app do sócio" : "Rodada Mista desativada na app do sócio");
+    } catch (e) {
+      toast.error(formatApiErrorDetail(e.response?.data?.detail));
+    }
+  };
 
   const startRename = (t) => {
     setEditingId(t.id);
@@ -61,14 +80,31 @@ export default function RodadaMistaCard({ onOpen, refreshKey = 0 }) {
             </div>
           </div>
         </div>
-        <button
-          data-testid="rodada-mista-btn"
-          onClick={onOpen}
-          className="px-4 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold flex items-center gap-1.5"
-          title="Abrir uma mesa de grupo (2 ou mais sócios) e dividir a conta ou rodar os pagadores"
-        >
-          <Users size={13} weight="bold" /> Abrir Rodada Mista
-        </button>
+        <div className="flex flex-col items-stretch gap-2">
+          <button
+            data-testid="rodada-mista-btn"
+            onClick={onOpen}
+            className="px-4 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold flex items-center gap-1.5"
+            title="Abrir uma mesa de grupo (2 ou mais sócios) e dividir a conta ou rodar os pagadores"
+          >
+            <Users size={13} weight="bold" /> Abrir Rodada Mista
+          </button>
+          {user?.role === "admin" && (
+            <button
+              type="button"
+              data-testid="rodada-app-toggle-vender"
+              onClick={toggleApp}
+              title="Permitir que os sócios abram e peçam consumos em Rodadas Mistas na app (ativo por defeito)"
+              className={`px-3 py-1.5 rounded-lg text-[11px] font-bold border transition-colors ${
+                appEnabled
+                  ? "bg-sky-500/15 text-sky-300 border-sky-500/40 hover:bg-sky-500/25"
+                  : "bg-slate-800 text-slate-400 border-slate-700 hover:bg-slate-700"
+              }`}
+            >
+              🍻 Na app do sócio: {appEnabled ? "ativa" : "inativa"}
+            </button>
+          )}
+        </div>
       </div>
 
       {tables.length > 0 && (

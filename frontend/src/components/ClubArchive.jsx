@@ -6,6 +6,7 @@ import {
   Buildings, ClockCounterClockwise, Users, SoccerBall, Confetti,
 } from "@phosphor-icons/react";
 import ClubArchiveLegacy from "./ClubArchiveLegacy";
+import ClubArchiveSectionEditor from "./ClubArchiveSections";
 
 /**
  * 🏆 ARD NESPEREIRA — Historial, Palmarés e Arquivo Documental.
@@ -47,10 +48,19 @@ export default function ClubArchive({ scope = "staff", canEdit = false }) {
   const editing = draft !== null;
 
   const startEdit = () => {
+    const legacy = data?.legacy || {};
     setDraft({
       history: data?.history || "",
       palmares: (data?.palmares || []).map((p) => ({ ...p })),
       documents: (data?.documents || []).map((d) => ({ ...d })),
+      // Secções históricas oficiais — editáveis pela direção
+      identity: { ...(legacy.identity || {}) },
+      institutional: (legacy.institutional || []).map((x) => ({ ...x })),
+      heritage: (legacy.heritage || []).map((x) => ({ ...x })),
+      timeline: (legacy.timeline || []).map((x) => ({ ...x })),
+      squads: (legacy.squads || []).map((s) => ({ ...s, groups: (s.groups || []).map((g) => ({ ...g })) })),
+      results: (legacy.results || []).map((s) => ({ ...s, matches: (s.matches || []).map((m) => ({ ...m })) })),
+      traditions: (legacy.traditions || []).map((x) => ({ ...x })),
     });
   };
 
@@ -167,7 +177,18 @@ export default function ClubArchive({ scope = "staff", canEdit = false }) {
           </div>
         )}
 
-        {LEGACY_TABS.includes(tab) && <ClubArchiveLegacy legacy={data?.legacy} section={tab} />}
+        {LEGACY_TABS.includes(tab) && (
+          editing ? (
+            <div data-testid={`club-archive-edit-${tab}`} className="space-y-3">
+              <div className="text-[11px] text-amber-300/80 bg-amber-500/5 border border-amber-500/20 rounded-lg px-3 py-2">
+                Podes alterar qualquer item desta secção, remover ou acrescentar novos.
+              </div>
+              <ClubArchiveSectionEditor section={tab} draft={draft} setDraft={setDraft} />
+            </div>
+          ) : (
+            <ClubArchiveLegacy legacy={data?.legacy} section={tab} />
+          )
+        )}
 
         {tab === "palmares" && (
           <div data-testid="club-archive-palmares" className="space-y-2">

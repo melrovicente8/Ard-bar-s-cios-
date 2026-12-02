@@ -48,6 +48,7 @@ import SocioFamily from "../components/SocioFamily";
 import SocioGifts from "../components/SocioGifts";
 import SocioBadges from "../components/SocioBadges";
 import SocioRodadaMista from "../components/SocioRodadaMista";
+import SocioRaffles from "../components/SocioRaffles";
 import SocioParceiros from "../components/SocioParceiros";
 import ClubArchive from "../components/ClubArchive";
 import LagartoAmarelo from "../components/LagartoAmarelo";
@@ -1116,6 +1117,7 @@ export default function SocioPortal() {
             </div>
             <SocioBadges />
             <SocioRodadaMista />
+            <SocioRaffles />
             <SocioParceiros />
           </div>
         </div>

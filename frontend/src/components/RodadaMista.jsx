@@ -47,6 +47,9 @@ export default function RodadaMista({ onClose, onChanged }) {
   const [methodByRound, setMethodByRound] = useState({});
   const [splitOpen, setSplitOpen] = useState(false);
   const [splitMode, setSplitMode] = useState("equal");
+  const [easyMode, setEasyMode] = useState(true);
+  const [easyPayer, setEasyPayer] = useState("");
+  const [easyMethod, setEasyMethod] = useState("account");
   const [unitOwner, setUnitOwner] = useState({}); // chave da unidade -> client_id (uma linha por unidade)
   const [memberMethod, setMemberMethod] = useState({}); // client_id -> account|cash|mbway
   const [receipt, setReceipt] = useState(null);
@@ -304,6 +307,64 @@ export default function RodadaMista({ onClose, onChanged }) {
       setReceipt({ table: data.table, sales: data.sales || [], payments: data.payments || [] });
       setSplitOpen(false);
       toast.success("Conta dividida — lançamentos criados");
+    } catch (e) {
+      toast.error(formatApiErrorDetail(e.response?.data?.detail));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Modo fácil: uma pessoa paga tudo (todas as rodadas de uma vez)
+  const payEverything = async () => {
+    if (!easyPayer) return toast.error("Escolhe quem paga a conta");
+    setBusy(true);
+    try {
+      let last = null;
+      for (const r of openRounds) {
+        const { data } = await api.post(`/group-tables/${table.id}/rounds/${r.number}/settle`, {
+          payer_client_id: easyPayer,
+          method: easyMethod,
+        });
+        last = data;
+      }
+      await refreshTable(table.id);
+      await load();
+      onChanged?.();
+      if (last?.sale) {
+        setLastReceipt({
+          sale: last.sale,
+          payment: last.payment,
+          label: openRounds.length > 1 ? `Conta da mesa (${openRounds.length} rodadas)` : `Rodada ${openRounds[0]?.number}`,
+        });
+      }
+      toast.success("Conta liquidada por uma só pessoa");
+    } catch (e) {
+      toast.error(formatApiErrorDetail(e.response?.data?.detail));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Modo fácil: dividir o que falta por todos, em partes iguais
+  const splitAllEqual = async () => {
+    if (!openRounds.length) return toast.error("Não há nada por pagar");
+    const members = equalMembers.length ? equalMembers : (table?.members || []);
+    if (!members.length) return toast.error("A mesa não tem sócios");
+    setBusy(true);
+    try {
+      const methods = {};
+      members.forEach((m) => { methods[m.client_id] = easyMethod; });
+      const { data } = await api.post(`/group-tables/${table.id}/split`, { mode: "equal", methods });
+      setTable(data.table);
+      await load();
+      onChanged?.();
+      if (data.fully_split === false) {
+        toast.success(`Parte liquidada — faltam ${euro(data.remaining_total || 0)} por dividir`);
+        return;
+      }
+      setReceipt({ table: data.table, sales: data.sales || [], payments: data.payments || [] });
+      setSplitOpen(false);
+      toast.success(`Conta dividida por ${members.length} sócios`);
     } catch (e) {
       toast.error(formatApiErrorDetail(e.response?.data?.detail));
     } finally {
@@ -662,24 +723,139 @@ export default function RodadaMista({ onClose, onChanged }) {
                     <span className="text-xs uppercase tracking-[0.2em] text-slate-500">Conta do grupo</span>
                     <span className="font-outfit text-2xl font-bold text-amber-400" data-testid="rodada-open-total">{euro(openTotal)}</span>
                   </div>
-                  <div className="flex gap-2">
+
+                  <div className="flex items-center justify-end gap-1" data-testid="rodada-mode-toggle">
                     <button
-                      data-testid="rodada-split-btn"
-                      onClick={() => { setSplitOpen(true); setSplitMode("equal"); }}
-                      disabled={!openRounds.length}
-                      className="flex-1 py-2.5 rounded-lg bg-sky-500 text-slate-950 font-bold disabled:opacity-40 flex items-center justify-center gap-2"
+                      type="button"
+                      onClick={() => setEasyMode(true)}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-bold border ${easyMode ? "bg-sky-500 text-slate-950 border-sky-500" : "bg-slate-950 text-slate-400 border-slate-800"}`}
                     >
-                      <Scissors size={16} weight="duotone" /> Dividir conta
+                      Modo fácil
                     </button>
                     <button
-                      data-testid="rodada-close-table"
-                      onClick={closeTable}
-                      disabled={!!openRounds.length}
-                      className="px-4 py-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 font-bold text-sm disabled:opacity-40"
+                      type="button"
+                      onClick={() => setEasyMode(false)}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-bold border ${!easyMode ? "bg-slate-800 text-white border-slate-700" : "bg-slate-950 text-slate-400 border-slate-800"}`}
                     >
-                      Fechar mesa
+                      Modo completo
                     </button>
                   </div>
+
+                  {easyMode ? (
+                    <div className="rounded-xl border border-sky-500/30 bg-sky-500/5 p-3 space-y-3" data-testid="rodada-easy">
+                      <div className="text-[11px] text-slate-300">
+                        Paga <strong>uma pessoa</strong> por tudo, ou divide <strong>por todos</strong> — dois toques.
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_auto] gap-2 items-end">
+                        <label className="block">
+                          <span className="text-[9px] font-bold uppercase tracking-[0.15em] text-slate-500">Quem paga?</span>
+                          <select
+                            data-testid="rodada-easy-payer"
+                            value={easyPayer}
+                            onChange={(e) => setEasyPayer(e.target.value)}
+                            className="w-full mt-1 bg-slate-950 border border-slate-800 rounded px-2 py-1.5 text-xs text-white"
+                          >
+                            <option value="">— Escolhe —</option>
+                            {(table.members || []).map((m) => (
+                              <option key={m.client_id} value={m.client_id}>
+                                {m.name.split(" ")[0]}{m.member_number ? ` nº ${m.member_number}` : ""}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="block">
+                          <span className="text-[9px] font-bold uppercase tracking-[0.15em] text-slate-500">Como</span>
+                          <select
+                            data-testid="rodada-easy-method"
+                            value={easyMethod}
+                            onChange={(e) => setEasyMethod(e.target.value)}
+                            className="w-full mt-1 bg-slate-950 border border-slate-800 rounded px-2 py-1.5 text-xs text-white"
+                          >
+                            {Object.entries(METHOD_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                          </select>
+                        </label>
+                        <button
+                          type="button"
+                          data-testid="rodada-easy-pay-all"
+                          disabled={busy || !openRounds.length}
+                          onClick={payEverything}
+                          className="px-3 py-1.5 rounded-lg bg-emerald-500 text-slate-950 text-xs font-bold disabled:opacity-40"
+                        >
+                          Uma pessoa paga tudo
+                        </button>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-sky-500/20">
+                        <button
+                          type="button"
+                          data-testid="rodada-easy-split-all"
+                          disabled={busy || !openRounds.length}
+                          onClick={splitAllEqual}
+                          className="px-3 py-2 rounded-lg bg-sky-500 text-slate-950 text-xs font-bold flex items-center gap-1.5 disabled:opacity-40"
+                        >
+                          <Scissors size={13} weight="duotone" />
+                          Dividir por todos ({equalMembers.length || (table.members || []).length})
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="rodada-easy-by-items"
+                          disabled={busy || !openRounds.length}
+                          onClick={() => { setSplitOpen(true); setSplitMode("items"); }}
+                          className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold disabled:opacity-40"
+                        >
+                          Escolher consumos um a um
+                        </button>
+                      </div>
+
+                      {equalMembers.length > 0 && (
+                        <div className="text-[11px] text-slate-400" data-testid="rodada-easy-shares">
+                          {equalMembers.map((m) => (
+                            <div key={m.client_id} className="flex items-center justify-between py-0.5">
+                              <span>{m.name.split(" ")[0]}{m.member_number ? ` nº ${m.member_number}` : ""}</span>
+                              <span className="font-bold text-slate-200">
+                                {euro(Math.round((openTotal / equalMembers.length) * 100) / 100)}
+                              </span>
+                            </div>
+                          ))}
+                          <div className="text-[10px] text-slate-500 mt-1">
+                            Partes iguais do que falta pagar. Quem já assumiu uma rodada fica de fora.
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="flex gap-2">
+                      <button
+                        data-testid="rodada-split-btn"
+                        onClick={() => { setSplitOpen(true); setSplitMode("equal"); }}
+                        disabled={!openRounds.length}
+                        className="flex-1 py-2.5 rounded-lg bg-sky-500 text-slate-950 font-bold disabled:opacity-40 flex items-center justify-center gap-2"
+                      >
+                        <Scissors size={16} weight="duotone" /> Dividir conta
+                      </button>
+                      <button
+                        data-testid="rodada-close-table"
+                        onClick={closeTable}
+                        disabled={!!openRounds.length}
+                        className="px-4 py-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 font-bold text-sm disabled:opacity-40"
+                      >
+                        Fechar mesa
+                      </button>
+                    </div>
+                  )}
+
+                  {easyMode && (
+                    <div className="flex justify-end">
+                      <button
+                        data-testid="rodada-close-table"
+                        onClick={closeTable}
+                        disabled={!!openRounds.length}
+                        className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 font-bold text-xs disabled:opacity-40"
+                      >
+                        Fechar mesa
+                      </button>
+                    </div>
+                  )}
                 </>
               )}
               {table.status !== "open" && (

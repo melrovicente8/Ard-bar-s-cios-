@@ -24,6 +24,7 @@ import TransacoesHub from "./pages/TransacoesHub";
 import Documentacao from "./pages/Documentacao";
 import Parceiros from "./pages/Parceiros";
 import Arquivo from "./pages/Arquivo";
+import Rifas from "./pages/Rifas";
 import SocioLogin from "./pages/SocioLogin";
 import Adesao from "./pages/Adesao";
 import SocioPortal from "./pages/SocioPortal";
@@ -111,6 +112,7 @@ function App() {
                 <Route path="pedidos" element={<MbwayPedidos />} />
                 <Route path="mensagens" element={<MbwayPedidos />} />
                 <Route path="dividas" element={<DividasHoje />} />
+                <Route path="rifas" element={<AllStaffOnly><Rifas /></AllStaffOnly>} />
                 <Route path="fornecedores" element={<AllStaffOnly><Navigate to="/stock?tab=fornecedores" replace /></AllStaffOnly>} />
                 <Route path="socios" element={<Navigate to="/clientes" replace />} />
                 <Route
