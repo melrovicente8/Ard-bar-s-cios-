@@ -54,7 +54,7 @@ export default function SocioRaffles() {
   if (!(data.open || []).length && !(data.history || []).length) return null;
 
   return (
-    <div className="bg-slate-950/60 border border-amber-500/30 rounded-xl p-5" data-testid="socio-raffles">
+    <div className="md:col-span-3 bg-slate-950/60 border border-amber-500/30 rounded-xl p-5" data-testid="socio-raffles">
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-amber-400/80 flex items-center gap-1.5">
           <Ticket size={12} weight="duotone" /> Rifas &amp; Sorteios
@@ -92,7 +92,7 @@ export default function SocioRaffles() {
               </div>
             </div>
 
-            <div className="mt-2 grid grid-cols-8 sm:grid-cols-10 gap-1" data-testid={`socio-raffle-grid-${r.id}`}>
+            <div className="mt-2 grid grid-cols-[repeat(auto-fill,minmax(38px,1fr))] gap-1.5" data-testid={`socio-raffle-grid-${r.id}`}>
               {numbers.map((n) => {
                 const sold = byNumber.get(n);
                 const mine = sold?.mine;
@@ -104,18 +104,23 @@ export default function SocioRaffles() {
                     disabled={!!sold}
                     data-testid={`socio-raffle-number-${r.id}-${n}`}
                     onClick={() => toggle(r, n)}
-                    title={sold ? `Vendido${mine ? " (teu)" : ""}` : `Escolher o número ${n}`}
-                    className={`h-8 rounded text-[11px] font-bold border truncate px-0.5 ${
+                    title={sold ? `${n} · Vendido${mine ? " (teu)" : ` a ${sold.display || "outro sócio"}`}` : `Escolher o número ${n}`}
+                    className={`min-h-10 rounded-md border px-0.5 py-1 flex flex-col items-center justify-center leading-none ${
                       mine
                         ? "bg-amber-400 border-amber-300 text-slate-950"
                         : sold
-                          ? "bg-slate-800/70 border-slate-800 text-slate-500"
+                          ? "bg-slate-800/70 border-slate-800 text-slate-400"
                           : on
                             ? "bg-amber-400 border-amber-300 text-slate-950"
                             : "bg-emerald-500/10 border-emerald-500/30 text-emerald-200 hover:bg-emerald-500/20"
                     }`}
                   >
-                    {sold && !mine ? sold.display?.split(" ")[0]?.slice(0, 5) || n : n}
+                    <span className="text-[13px] font-bold tabular-nums">{n}</span>
+                    {sold && (
+                      <span className="mt-0.5 text-[8px] font-medium truncate max-w-full opacity-80">
+                        {mine ? "meu" : sold.display?.split(" ")[0]?.slice(0, 7) || "vendido"}
+                      </span>
+                    )}
                   </button>
                 );
               })}
