@@ -6415,9 +6415,12 @@ async def _cash_breakdown_today() -> dict:
     }
 
 
-async def _expected_cash_today() -> float:
-    detail = await _cash_breakdown_today()
-    return detail["expected"]
+async def _expected_cash_in_drawer() -> float:
+    """Dinheiro que a app tem na gaveta neste momento — saldo acumulado
+    (inclui o que ficou de dias anteriores), não apenas os movimentos de hoje.
+    É este o valor com que se compara o dinheiro declarado ao abrir o bar."""
+    balances = await _account_balances()
+    return round(float(balances["cash_balance"]), 2)
 
 
 async def _cash_open_alert(user_email: str, declared: float, expected: float, difference: float) -> dict:
@@ -6446,7 +6449,10 @@ async def _cash_open_alert(user_email: str, declared: float, expected: float, di
         f"{detail['refunds']:.2f} € de devoluções de crédito e {detail['cash_reset']:.2f} € de acertos de caixa."
     )
     if not detail["payments_count"] and not detail["recent_movements"]:
-        analysis.append("Não há movimentos de caixa hoje: a gaveta deveria estar a 0,00 €.")
+        analysis.append(
+            f"Não houve movimentos de caixa hoje: a gaveta devia ter o saldo que transitou "
+            f"de dias anteriores ({expected:.2f} €)."
+        )
     rec = {
         "id": str(uuid.uuid4()),
         "kind": "bar_open_difference",
@@ -6987,7 +6993,7 @@ async def cash_close(body: CashCloseIn, user: dict = Depends(get_current_user)):
     """Fecho de caixa cego: o funcionário conta o dinheiro SEM saber o esperado."""
     if body.cash_counted < 0:
         raise HTTPException(status_code=400, detail="Valor inválido")
-    expected = await _expected_cash_today()
+    expected = await _expected_cash_in_drawer()
     difference = round(float(body.cash_counted) - expected, 2)
     tx_no = await _next_tx_number()
     rec = {
@@ -7038,8 +7044,9 @@ async def set_bar_status(body: BarStatusIn, user: dict = Depends(get_current_use
     previous = await db.club_state.find_one({"_id": "bar"}, {"_id": 0}) or {}
     if body.open:
         declared = round(float(body.cash_declared), 2)
-        # O valor declarado deve corresponder ao dinheiro que a app tem em caixa.
-        expected_open = await _expected_cash_today()
+        # O valor declarado deve corresponder ao dinheiro que a app tem em caixa
+        # (saldo acumulado da gaveta, incluindo o que ficou de dias anteriores).
+        expected_open = await _expected_cash_in_drawer()
         opening_difference = round(declared - expected_open, 2)
         doc = {
             "open": True,
@@ -7062,10 +7069,10 @@ async def set_bar_status(body: BarStatusIn, user: dict = Depends(get_current_use
     expected = (
         await _live_cash_in_drawer(previous)
         if previous.get("open")
-        else await _expected_cash_today()
+        else await _expected_cash_in_drawer()
     )
     if body.cash_counted is None:
-        expected = await _expected_cash_today()
+        expected = await _expected_cash_in_drawer()
     counted = round(float(body.cash_counted), 2) if body.cash_counted is not None else expected
     difference = round(counted - expected, 2)
     doc = {
@@ -7099,7 +7106,7 @@ async def get_bar_status(user: dict = Depends(get_current_user)):
     # Fecho automático: se o bar estiver aberto entre as 02:00 e as 05:00 (hora de Lisboa), fecha e registra na ata
     auto_closed = False
     if doc and doc.get("open") and 2 <= now.hour < 5:
-        expected = round(float(doc.get("cash_in_drawer") or 0), 2) or await _expected_cash_today()
+        expected = round(float(doc.get("cash_in_drawer") or 0), 2) or await _expected_cash_in_drawer()
         opening = doc.get("opening_cash_declared")
         doc = {
             "open": False,
@@ -7122,7 +7129,7 @@ async def get_bar_status(user: dict = Depends(get_current_user)):
     state = await _bar_state()
     is_open = bool(doc and doc.get("open")) and state["open"]
     # Durante a sessão o valor da gaveta = abertura + entradas em numerário
-    cash = await _live_cash_in_drawer(doc) if is_open else await _expected_cash_today()
+    cash = await _live_cash_in_drawer(doc) if is_open else await _expected_cash_in_drawer()
     # Nota do último fecho de caixa — mostra ao abrir o bar qual era o valor em caixa
     last_close = await db.cash_closes.find({}, {"_id": 0}).sort("created_at", -1).to_list(1)
     return {
