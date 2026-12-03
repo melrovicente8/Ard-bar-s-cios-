@@ -47,13 +47,13 @@ const dismissInsist = (key) => {
 
 export default function HeaderAlerts() {
   const navigate = useNavigate();
-  const [pending, setPending] = useState({ requests: 0, messages: 0, mbway: 0, toDeliver: 0, gifts: 0, tickets: 0, memberships: 0 });
+  const [pending, setPending] = useState({ requests: 0, messages: 0, mbway: 0, toDeliver: 0, gifts: 0, tickets: 0, memberships: 0, cash: 0 });
   const [lateRequest, setLateRequest] = useState(null);
   const [insistRequest, setInsistRequest] = useState(null);
 
   const loadPending = async () => {
     try {
-      const [r, m, mb, td, gf, tk, ma] = await Promise.all([
+      const [r, m, mb, td, gf, tk, ma, ca] = await Promise.all([
         api.get("/consumption-requests", { params: { status_filter: "pending" } }).catch(() => ({ data: [] })),
         api.get("/socio-messages", { params: { status_filter: "open" } }).catch(() => ({ data: [] })),
         api.get("/mbway-payments").catch(() => ({ data: [] })),
@@ -61,6 +61,7 @@ export default function HeaderAlerts() {
         api.get("/socio-gifts", { params: { status_filter: "active" } }).catch(() => ({ data: [] })),
         api.get("/partner-tickets/pending-count").catch(() => ({ data: {} })),
         api.get("/membership-applications/pending-count").catch(() => ({ data: {} })),
+        api.get("/cash-alerts/pending-count").catch(() => ({ data: {} })),
       ]);
       const approved = td.data || [];
       const pendingReqs = r.data || [];
@@ -73,6 +74,7 @@ export default function HeaderAlerts() {
         gifts: (gf.data || []).filter((x) => x.status === "claimed" || x.status === "pending").length,
         tickets: Number(tk.data?.pending) || 0,
         memberships: Number(ma.data?.pending) || 0,
+        cash: Number(ca.data?.pending) || 0,
       });
       // Notificação em destaque: pronto a levantar há mais de 5 minutos e ainda por entregar
       const ignored = dismissedIds();
@@ -137,6 +139,16 @@ export default function HeaderAlerts() {
           className={`${pill} bg-teal-400 text-slate-950 ring-teal-400/70`}
         >
           <UserPlus size={13} weight="fill" /> {pending.memberships} ades{pending.memberships > 1 ? "ões" : "ão"}
+        </Link>
+      )}
+      {pending.cash > 0 && (
+        <Link
+          to="/banco"
+          data-testid="header-alert-cash"
+          title="Diferenças de caixa na abertura à espera de análise da administração"
+          className={`${pill} bg-rose-400 text-slate-950 ring-rose-400/70`}
+        >
+          <WarningCircle size={13} weight="fill" /> {pending.cash} caixa
         </Link>
       )}
       {pending.tickets > 0 && (

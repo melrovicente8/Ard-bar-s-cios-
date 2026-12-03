@@ -83,6 +83,12 @@ docker compose -f docker-compose.base44.yml up -d
 - **Zerar conta de sócio/cliente** põe `clients.balance` a 0; **zerar conta de fornecedor** fecha (`paid`, `balance_due: 0`, `write_off`) as encomendas e despesas em dívida desse fornecedor. Ambos ficam no Audit Log (`client_balance_reset` / `supplier_balance_reset`).
 - **"Recebido em numerário" / "MBWay" no cartão são desde o último acerto**: `_account_balances()` soma só os pagamentos posteriores a `opening_balances`/aos acertos, por isso depois de zerar as contas o cartão fica a 0,00 em tudo.
 
+## Abertura de caixa (Abrir bar) · diferença e alerta à administração
+- O campo "Dinheiro em caixa ao abrir" é **texto** (`parseCash` em `AppLayout.jsx`, aceita `12,50` e `1.234,56`) — um `input type=number` descartava a vírgula (`12,50` → `1250`). Ao abrir, o campo vem preenchido com o valor que a app tem em caixa e mostra a diferença em tempo real.
+- `POST /api/bar-status` (abrir) compara o declarado com `_expected_cash_today()`; grava `opening_cash_expected`/`opening_difference` em `db.club_state {_id:"bar"}` e, com diferença ≥ 0,01 €, cria um alerta em `db.cash_alerts` (`kind: "bar_open_difference"`) com `analysis` (causas prováveis conforme o sinal) e `breakdown` de `_cash_breakdown_today()` (numerário, depósitos para caixa, banco→caixa, depósitos no banco, devoluções, despesas em caixa, acertos e os últimos movimentos/pagamentos do dia). Audit: `bar_open` + `cash_open_difference`.
+- Endpoints: `GET /api/cash-alerts` (admin/tesoureiro/presidente), `GET /api/cash-alerts/pending-count` (pill `header-alert-cash` no cabeçalho → `/banco`) e `POST /api/cash-alerts/{id}/ack` (só admin, audit `cash_alert_ack`).
+- A página `/banco` mostra o bloco `banco-cash-alerts` (`src/components/CashOpenAlerts.jsx`) com a análise e o botão "Marcar como visto". Não há endpoint de eliminação: os alertas ficam no histórico, marcados como vistos.
+
 ## Bola de quotas junto ao nome
 - `src/components/QuotaBall.jsx` (🟢 paid / 🟡 pending / 🔴 debt; não-sócios sem bola). Usada na lista de clientes, na ficha (`ficha-client-name`) e no POS (`Vender`).
 

@@ -44,6 +44,15 @@ const ROLE_LABEL = {
   funcionario: "Funcionário",
 };
 
+// Aceita "12,50", "12.50" e "1.234,56" — um input type=number descartava a vírgula (12,50 → 1250).
+const parseCash = (raw) => {
+  const s = String(raw ?? "").trim().replace(/[€\s]/g, "");
+  if (!s) return null;
+  const normalized = s.includes(",") ? s.replace(/\./g, "").replace(",", ".") : s;
+  const n = Number(normalized);
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
+};
+
 
 function BarStatusButton() {
   const [bar, setBar] = useState(null); // {open, cash_in_drawer}
@@ -80,19 +89,27 @@ function BarStatusButton() {
     }
   }, [bar]);
 
-  const toggle = async (cashValue) => {
+  const toggle = async (rawCash) => {
+    const cashValue = parseCash(rawCash);
     const next = !bar?.open;
     try {
       const payload = { open: next };
       if (next) {
         payload.cash_declared = cashValue;
-      } else if (cashValue !== undefined && cashValue !== "" && !isNaN(Number(cashValue))) {
-        payload.cash_counted = Number(cashValue);
+      } else if (cashValue !== null) {
+        payload.cash_counted = cashValue;
       }
       const { data } = await api.post("/bar-status", payload);
       setBar(data);
       if (data.open) {
         toast.success(`Bar ABERTO · dinheiro em caixa ao abrir: ${euro(data.opening_cash_declared ?? data.cash_in_drawer)} (consta na ata)`);
+        const openDiff = Number(data.opening_difference || 0);
+        if (Math.abs(openDiff) >= 0.01) {
+          toast.error(
+            `Diferença de caixa na abertura: ${euro(Math.abs(openDiff))} ${openDiff > 0 ? "a mais" : "a menos"} — alerta enviado à administração`,
+            { duration: 12000 }
+          );
+        }
       } else {
         const diff = Number(data.closing_difference || 0);
         toast.success(`Bar FECHADO · contado ${euro(data.closing_cash_counted ?? data.cash_in_drawer)} · esperado ${euro(data.closing_cash_expected ?? 0)} (consta na ata)`);
@@ -124,17 +141,15 @@ function BarStatusButton() {
 
   if (!bar) return null;
   const isOpen = !!bar.open;
+  const typedCash = parseCash(cashInput);
+  const diffVsCash = typedCash !== null && bar?.cash_in_drawer != null ? Math.round((typedCash - bar.cash_in_drawer) * 100) / 100 : null;
   return (
     <>
       <button
         data-testid="bar-status-btn"
         onClick={() => {
-          // Ao abrir: prefere o valor contado no fecho anterior. Ao fechar: sugere o esperado.
-          if (!bar?.open) {
-            setCashInput(bar?.last_close?.cash_counted != null ? String(bar.last_close.cash_counted) : "");
-          } else {
-            setCashInput(bar?.cash_in_drawer != null ? String(bar.cash_in_drawer) : "");
-          }
+          // Ao abrir o valor tem de corresponder ao dinheiro que a app tem em caixa.
+          setCashInput(bar?.cash_in_drawer != null ? String(bar.cash_in_drawer) : "");
           setConfirmOpen(true);
         }}
         title={`Bar ${isOpen ? "aberto" : "fechado"} — clique no interruptor para ${isOpen ? "fechar" : "abrir"}`}
@@ -195,20 +210,13 @@ function BarStatusButton() {
                 <label className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-500">Dinheiro contado em caixa ao fechar (€)</label>
                 <input
                   data-testid="bar-close-cash-input"
-                  type="number"
-                  min="0"
-                  step="0.01"
+                  type="text"
                   inputMode="decimal"
                   value={cashInput}
                   onChange={(e) => setCashInput(e.target.value)}
                   placeholder="0,00"
                   className="mt-2 w-full bg-slate-950/80 border border-slate-800 rounded-lg px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-rose-500/50 focus:border-rose-500"
                 />
-                {cashInput !== "" && !isNaN(parseFloat(cashInput)) && bar?.cash_in_drawer != null && (
-                  <p className={`text-[11px] mt-1.5 ${Math.abs(parseFloat(cashInput) - bar.cash_in_drawer) >= 0.01 ? "text-rose-300" : "text-emerald-300"}`}>
-                    Diferença face ao esperado: {euro(parseFloat(cashInput) - bar.cash_in_drawer)}
-                  </p>
-                )}
               </div>
             )}
             {!isOpen && bar?.last_close && (
@@ -229,23 +237,32 @@ function BarStatusButton() {
                 <label className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-500">Dinheiro em caixa ao abrir (€)</label>
                 <input
                   data-testid="bar-cash-input"
-                  type="number"
-                  min="0"
-                  step="0.01"
+                  type="text"
                   inputMode="decimal"
                   value={cashInput}
                   onChange={(e) => setCashInput(e.target.value)}
                   placeholder="0,00"
                   className="mt-2 w-full bg-slate-950/80 border border-slate-800 rounded-lg px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500"
                 />
+                <p className="text-[11px] text-slate-500 mt-1.5">Deve ser igual ao dinheiro que está na gaveta ({euro(bar?.cash_in_drawer)}).</p>
               </div>
+            )}
+            {diffVsCash !== null && (
+              <p
+                data-testid="bar-cash-diff"
+                className={`text-[11px] mb-4 ${Math.abs(diffVsCash) >= 0.01 ? "text-rose-300" : "text-emerald-300"}`}
+              >
+                {Math.abs(diffVsCash) < 0.01
+                  ? "Bate certo com o valor em caixa."
+                  : `Diferença face ao valor em caixa: ${euro(diffVsCash)}${!isOpen ? " · será enviado um alerta à administração" : ""}`}
+              </p>
             )}
             <div className="flex gap-2">
               <button onClick={() => setConfirmOpen(false)} className="flex-1 px-4 py-2.5 rounded-lg bg-slate-800 hover:bg-slate-700">Cancelar</button>
               <button
                 data-testid="bar-status-confirm"
-                onClick={() => toggle(cashInput === "" ? undefined : parseFloat(cashInput))}
-                disabled={(!isOpen && (cashInput === "" || isNaN(parseFloat(cashInput)) || parseFloat(cashInput) < 0)) || (isOpen && cashInput !== "" && isNaN(parseFloat(cashInput)))}
+                onClick={() => toggle(cashInput)}
+                disabled={isOpen ? cashInput !== "" && typedCash === null : typedCash === null || typedCash < 0}
                 className={`flex-1 px-4 py-2.5 rounded-lg font-bold disabled:opacity-40 ${isOpen ? "bg-rose-500 hover:bg-rose-400 text-slate-950" : "bg-emerald-500 hover:bg-emerald-400 text-slate-950"}`}
               >
                 {isOpen ? "Fechar bar" : "Abrir bar"}

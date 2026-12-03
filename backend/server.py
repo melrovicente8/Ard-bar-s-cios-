@@ -6354,7 +6354,8 @@ async def _live_cash_in_drawer(doc: dict) -> float:
     return round(base + sum(_payment_cash_value(p) for p in payments), 2)
 
 
-async def _expected_cash_today() -> float:
+async def _cash_breakdown_today() -> dict:
+    """Movimentos de caixa de hoje, detalhados — serve para explicar diferenças na abertura."""
     try:
         from zoneinfo import ZoneInfo
         now = datetime.now(ZoneInfo("Europe/Lisbon"))
@@ -6362,19 +6363,109 @@ async def _expected_cash_today() -> float:
         now = datetime.now(timezone.utc)
     day_start = now.replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
     payments = await db.payments.find({"created_at": {"$gte": day_start}}, {"_id": 0}).to_list(5000)
-    cash_in = sum(_payment_cash_value(p) for p in payments)
+    cash_payments = [p for p in payments if _payment_cash_value(p) > 0]
+    cash_in = round(sum(_payment_cash_value(p) for p in payments), 2)
     # Saídas de caixa do dia: depósitos bancários, devoluções de crédito e
     # despesas pagas em caixa. Despesas pagas por BANCO nunca saem da gaveta.
-    movements = await db.cash_withdrawals.find({"created_at": {"$gte": day_start}}, {"_id": 0}).to_list(5000)
-    cash_out = sum(
+    movements = await db.cash_withdrawals.find({"created_at": {"$gte": day_start}}, {"_id": 0}).sort("created_at", -1).to_list(5000)
+
+    def total(*kinds: str) -> float:
+        return round(sum(float(m.get("amount", 0)) for m in movements if m.get("kind") in kinds), 2)
+
+    deposits_cash = round(sum(
         float(m.get("amount", 0)) for m in movements
-        if m.get("kind") in ("bank_deposit", "credit_refund", "expense_cash", "cash_reset")
+        if m.get("kind") == "deposit_in" and m.get("target") == "caixa"
+    ), 2)
+    bank_to_cash = total("transfer_bank_cash")
+    bank_deposits = total("bank_deposit")
+    refunds = total("credit_refund")
+    expenses_cash = total("expense_cash")
+    cash_reset = total("cash_reset")
+    expected = round(max(cash_in + deposits_cash + bank_to_cash - bank_deposits - refunds - expenses_cash - cash_reset, 0.0), 2)
+    return {
+        "day_start": day_start,
+        "numerario": cash_in,
+        "payments_count": len(cash_payments),
+        "deposits_cash": deposits_cash,
+        "bank_to_cash": bank_to_cash,
+        "bank_deposits": bank_deposits,
+        "refunds": refunds,
+        "expenses_cash": expenses_cash,
+        "cash_reset": cash_reset,
+        "expected": expected,
+        "recent_payments": [
+            {
+                "created_at": p.get("created_at"),
+                "tx_number": p.get("tx_number"),
+                "client_name": p.get("client_name"),
+                "amount": round(_payment_cash_value(p), 2),
+            }
+            for p in sorted(cash_payments, key=lambda x: x.get("created_at") or "", reverse=True)[:10]
+        ],
+        "recent_movements": [
+            {
+                "created_at": m.get("created_at"),
+                "kind": m.get("kind"),
+                "amount": round(float(m.get("amount", 0)), 2),
+                "note": m.get("note") or m.get("reason"),
+                "user_email": m.get("user_email"),
+            }
+            for m in movements[:10]
+        ],
+    }
+
+
+async def _expected_cash_today() -> float:
+    detail = await _cash_breakdown_today()
+    return detail["expected"]
+
+
+async def _cash_open_alert(user_email: str, declared: float, expected: float, difference: float) -> dict:
+    """Alerta para a administração quando o dinheiro declarado na abertura não bate com a app."""
+    detail = await _cash_breakdown_today()
+    side = "a mais" if difference > 0 else "a menos"
+    analysis = [
+        f"Declarado {declared:.2f} € · a app tem {expected:.2f} € em caixa → diferença de {abs(difference):.2f} € {side}.",
+    ]
+    if difference > 0:
+        analysis.append(
+            "Gaveta com dinheiro a mais: venda ou troco entregue sem lançamento, "
+            "cobrança em numerário lançada como MBWay, ou fecho anterior contado abaixo do real."
+        )
+    else:
+        analysis.append(
+            "Falta dinheiro que a app tem como recebido: despesa ou depósito em caixa não lançado, "
+            "troco entregue a mais, ou retirada da gaveta sem registo."
+        )
+    analysis.append(
+        f"Entradas de hoje: {detail['numerario']:.2f} € em numerário ({detail['payments_count']} pagamento(s)), "
+        f"{detail['deposits_cash']:.2f} € de depósitos para caixa e {detail['bank_to_cash']:.2f} € transferidos do banco."
     )
-    cash_extra_in = sum(
-        float(m.get("amount", 0)) for m in movements
-        if m.get("kind") == "transfer_bank_cash" or (m.get("kind") == "deposit_in" and m.get("target") == "caixa")
+    analysis.append(
+        f"Saídas de hoje: {detail['bank_deposits']:.2f} € depositados no banco, {detail['expenses_cash']:.2f} € de despesas em caixa, "
+        f"{detail['refunds']:.2f} € de devoluções de crédito e {detail['cash_reset']:.2f} € de acertos de caixa."
     )
-    return round(max(cash_in + cash_extra_in - cash_out, 0.0), 2)
+    if not detail["payments_count"] and not detail["recent_movements"]:
+        analysis.append("Não há movimentos de caixa hoje: a gaveta deveria estar a 0,00 €.")
+    rec = {
+        "id": str(uuid.uuid4()),
+        "kind": "bar_open_difference",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "user_email": user_email,
+        "declared": round(float(declared), 2),
+        "expected": round(float(expected), 2),
+        "difference": round(float(difference), 2),
+        "analysis": analysis,
+        "breakdown": detail,
+        "acknowledged": False,
+    }
+    await db.cash_alerts.insert_one({**rec})
+    await _audit(
+        "cash_open_difference", user_email,
+        summary=f"⚠ Diferença na abertura de caixa: {abs(difference):.2f} € {side} "
+                f"(declarado {declared:.2f} € · esperado {expected:.2f} €) — alerta enviado à administração",
+    )
+    return rec
 
 
 async def _account_balances() -> dict:
@@ -6947,18 +7038,25 @@ async def set_bar_status(body: BarStatusIn, user: dict = Depends(get_current_use
     previous = await db.club_state.find_one({"_id": "bar"}, {"_id": 0}) or {}
     if body.open:
         declared = round(float(body.cash_declared), 2)
+        # O valor declarado deve corresponder ao dinheiro que a app tem em caixa.
+        expected_open = await _expected_cash_today()
+        opening_difference = round(declared - expected_open, 2)
         doc = {
             "open": True,
             "changed_at": now_iso,
             "changed_by": user["email"],
             "cash_in_drawer": declared,
             "opening_cash_declared": declared,
+            "opening_cash_expected": expected_open,
+            "opening_difference": opening_difference,
             "opened_at": now_iso,
             "opened_by": user["email"],
         }
         await db.club_state.find_one_and_replace({"_id": "bar"}, {"_id": "bar", **doc}, upsert=True)
         await _audit("bar_open", user["email"],
-                     summary=f"Bar ABERTO · dinheiro em caixa ao abrir: {declared:.2f} € (inserido por {user['email']}) · fecho automático às 02:00")
+                     summary=f"Bar ABERTO · dinheiro em caixa ao abrir: {declared:.2f} € (inserido por {user['email']}) · esperado {expected_open:.2f} € · fecho automático às 02:00")
+        if abs(opening_difference) >= 0.01:
+            doc["cash_alert"] = await _cash_open_alert(user["email"], declared, expected_open, opening_difference)
         return doc
     # Fechar: registar o valor contado e comparar com o esperado
     expected = (
@@ -7033,6 +7131,8 @@ async def get_bar_status(user: dict = Depends(get_current_user)):
         "changed_by": doc.get("changed_by") if doc else None,
         "cash_in_drawer": cash,
         "opening_cash_declared": doc.get("opening_cash_declared") if doc else None,
+        "opening_cash_expected": doc.get("opening_cash_expected") if doc else None,
+        "opening_difference": doc.get("opening_difference") if doc else None,
         "closing_cash_counted": doc.get("closing_cash_counted") if doc else None,
         "closing_cash_expected": doc.get("closing_cash_expected") if doc else None,
         "closing_difference": doc.get("closing_difference") if doc else None,
@@ -7042,6 +7142,28 @@ async def get_bar_status(user: dict = Depends(get_current_user)):
         "closes_at": "02:00",
         "last_close": last_close[0] if last_close else None,
     }
+
+@api_router.get("/cash-alerts")
+async def list_cash_alerts(limit: int = 30, user: dict = Depends(require_role("admin", "tesoureiro", "presidente"))):
+    """Alertas de diferença na abertura de caixa, com a análise dos movimentos do dia."""
+    return await db.cash_alerts.find({}, {"_id": 0}).sort("created_at", -1).to_list(max(1, min(limit, 100)))
+
+@api_router.get("/cash-alerts/pending-count")
+async def cash_alerts_pending_count(user: dict = Depends(get_current_user)):
+    if user.get("role") not in ("admin", "tesoureiro", "presidente"):
+        return {"pending": 0}
+    return {"pending": await db.cash_alerts.count_documents({"acknowledged": {"$ne": True}})}
+
+@api_router.post("/cash-alerts/{alert_id}/ack")
+async def acknowledge_cash_alert(alert_id: str, user: dict = Depends(require_role("admin"))):
+    res = await db.cash_alerts.update_one(
+        {"id": alert_id},
+        {"$set": {"acknowledged": True, "acknowledged_at": datetime.now(timezone.utc).isoformat(), "acknowledged_by": user["email"]}},
+    )
+    if not res.matched_count:
+        raise HTTPException(status_code=404, detail="Alerta não encontrado")
+    await _audit("cash_alert_ack", user["email"], summary=f"Alerta de caixa {alert_id} marcado como visto")
+    return {"ok": True}
 
 @api_router.get("/ata/daily")
 async def ata_daily(date: Optional[str] = None, user: dict = Depends(require_role("admin", "tesoureiro", "presidente"))):

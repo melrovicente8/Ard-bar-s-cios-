@@ -8,6 +8,7 @@ import { Vault, Bank, ClipboardText, CalendarBlank, Money, ArrowsLeftRight, Hand
 import { toast } from "sonner";
 import TreasuryModal from "../components/TreasuryModal";
 import AcertoPanel from "../components/AcertoPanel";
+import CashOpenAlerts from "../components/CashOpenAlerts";
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
@@ -157,6 +158,12 @@ export default function Banco() {
       )}
 
       </Block>
+
+      {["admin", "tesoureiro", "presidente"].includes(user?.role) && (
+        <Block id="banco.cash-alerts" label="Alertas de abertura de caixa">
+          <CashOpenAlerts canAck={user?.role === "admin"} />
+        </Block>
+      )}
 
       {user?.role === "admin" && cashBank && (
         <Block id="banco.acertos" label="Acertos de caixa e banco">
