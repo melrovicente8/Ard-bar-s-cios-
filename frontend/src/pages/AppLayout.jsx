@@ -440,6 +440,16 @@ export default function AppLayout() {
               </div>
             </div>
           </div>
+          <a
+            href="/manual.html"
+            target="_blank"
+            rel="noreferrer"
+            data-testid="manual-link"
+            className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:text-white hover:bg-slate-900 transition-colors mb-1"
+          >
+            <Book size={18} />
+            Manual
+          </a>
           <button
             data-testid="logout-btn"
             onClick={onLogout}

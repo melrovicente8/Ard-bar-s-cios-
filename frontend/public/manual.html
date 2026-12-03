@@ -3,28 +3,41 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Manual do Sócio · ARD Nespereira</title>
+  <title>Manual completo · ARD Nespereira</title>
   <style>
     *{box-sizing:border-box}
-    body{font-family:'Helvetica Neue',Arial,sans-serif;max-width:780px;margin:0 auto;padding:32px 20px;color:#0f172a;line-height:1.55;font-size:15px}
+    body{font-family:'Helvetica Neue',Arial,sans-serif;max-width:820px;margin:0 auto;padding:32px 20px;color:#0f172a;line-height:1.55;font-size:15px}
     header{border-bottom:4px solid #15803d;padding-bottom:16px;margin-bottom:24px;display:flex;align-items:center;gap:14px}
     header .logo{width:54px;height:54px;border-radius:10px;background:linear-gradient(135deg,#16a34a,#15803d);border:2px solid #f59e0b;display:flex;align-items:center;justify-content:center;color:#f59e0b;font-size:24px;font-weight:bold}
     header h1{margin:0;font-size:22px;letter-spacing:.15em;color:#15803d}
     header .sub{font-size:11px;letter-spacing:.3em;color:#666;text-transform:uppercase}
-    h2{font-size:18px;color:#15803d;margin-top:32px;margin-bottom:8px;border-bottom:1px solid #e5e7eb;padding-bottom:6px}
+    h2{font-size:18px;color:#15803d;margin-top:34px;margin-bottom:8px;border-bottom:1px solid #e5e7eb;padding-bottom:6px}
     h3{font-size:14px;margin-top:18px;color:#334155}
+    h4{font-size:13px;margin-top:14px;margin-bottom:4px;color:#475569;text-transform:uppercase;letter-spacing:.06em}
+    .part{margin-top:48px;padding:16px 18px;border-radius:8px;background:linear-gradient(135deg,#15803d,#166534);color:#fff}
+    .part .kicker{font-size:11px;letter-spacing:.3em;text-transform:uppercase;color:#fcd34d;font-weight:bold}
+    .part h2{color:#fff;border:0;margin:4px 0 2px;font-size:22px;padding:0}
+    .part p{margin:2px 0 0;font-size:13px;color:#dcfce7}
     .step{display:flex;gap:12px;margin:10px 0;padding:12px;background:#f9fafb;border-left:3px solid #f59e0b;border-radius:4px}
     .step .n{background:#f59e0b;color:#0f172a;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:bold;flex-shrink:0}
     .info{background:#fef3c7;border:1px solid #fbbf24;border-radius:6px;padding:10px 14px;margin:14px 0;font-size:13px}
     .tip{background:#dbeafe;border:1px solid #60a5fa;border-radius:6px;padding:10px 14px;margin:14px 0;font-size:13px}
+    .warn{background:#fee2e2;border:1px solid #f87171;border-radius:6px;padding:10px 14px;margin:14px 0;font-size:13px}
     code{background:#f1f5f9;padding:2px 6px;border-radius:3px;font-family:monospace;font-size:13px;color:#15803d;font-weight:bold}
     table{width:100%;border-collapse:collapse;margin:14px 0;font-size:14px}
-    th,td{padding:8px 10px;border-bottom:1px solid #e5e7eb;text-align:left}
+    th,td{padding:8px 10px;border-bottom:1px solid #e5e7eb;text-align:left;vertical-align:top}
     th{background:#f3f4f6;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:#475569}
+    ul,ol{padding-left:22px}
+    li{margin:4px 0}
+    .toc{background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;padding:14px 18px;font-size:13px}
+    .toc h2{margin-top:0;font-size:14px;text-transform:uppercase;letter-spacing:.1em;color:#475569;border:0;padding:0}
+    .toc ol{margin:6px 0 0;padding-left:18px}
+    .toc a{color:#15803d;text-decoration:none}
+    .toc .sec{margin-top:8px;font-weight:bold;color:#0f172a;text-transform:uppercase;font-size:11px;letter-spacing:.1em}
     footer{margin-top:36px;padding-top:20px;border-top:1px solid #e5e7eb;font-size:12px;color:#666;text-align:center}
     .btnbar{position:fixed;top:14px;right:14px;display:flex;gap:8px}
     .btnbar button{background:#15803d;color:#fff;border:0;padding:8px 14px;border-radius:6px;cursor:pointer;font-size:13px;font-weight:bold}
-    @media print { .btnbar{display:none} body{padding:14mm;font-size:12px} header{margin-bottom:14px} }
+    @media print { .btnbar{display:none} body{padding:14mm;font-size:12px} header{margin-bottom:14px} .part{background:#15803d !important;-webkit-print-color-adjust:exact} h2{page-break-after:avoid} .step{page-break-inside:avoid} table{page-break-inside:avoid} }
   </style>
 </head>
 <body>
@@ -35,13 +48,87 @@
     <div class="logo">⚽</div>
     <div>
       <div class="sub">ARD Nespereira · Bar</div>
-      <h1>Manual do Sócio</h1>
+      <h1>Manual completo</h1>
     </div>
   </header>
 
-  <p>Bem-vindo ao portal de auto-serviço da ARD Nespereira. Este manual explica como aceder à tua conta, ver consumos, pagar dívidas e cotas, e usar pontos de fidelidade.</p>
+  <p>Manual de utilização da aplicação de gestão da ARD Nespereira. Cobre <strong>todas as funcionalidades e transações</strong> em três frentes: a <strong>app do sócio</strong> (app cliente), o trabalho diário do <strong>staff do bar</strong> e a gestão da <strong>administração</strong>. Cada secção descreve o que o ecrã mostra, os passos a dar e as regras que a aplicação aplica sozinha.</p>
 
-  <h2>Regras do sócio — novos e atuais</h2>
+  <div class="toc">
+    <h2>Índice</h2>
+    <div class="sec">Parte I · Sócio e app cliente</div>
+    <ul>
+      <li><a href="#adesao">Adesão e regras do sócio</a></li>
+      <li><a href="#a1">Entrar no portal e recuperar PIN</a></li>
+      <li><a href="#a2">Conta corrente, dívida e histórico</a></li>
+      <li><a href="#a3">Pagar: MBWay, balcão e pontos</a></li>
+      <li><a href="#a4">Pontos e extrato</a></li>
+      <li><a href="#a5">Cotas mensais e sócio honorário</a></li>
+      <li><a href="#a6">Pedir consumo ao bar</a></li>
+      <li><a href="#a7">Rodada Mista na app</a></li>
+      <li><a href="#a8">Rifas &amp; Sorteios</a></li>
+      <li><a href="#a9">Parceiros locais e talões</a></li>
+      <li><a href="#a10">Bilhetes e merchandising</a></li>
+      <li><a href="#a11">Cartão de Sócio Digital</a></li>
+      <li><a href="#a12">Agregado familiar</a></li>
+      <li><a href="#a13">As minhas presenças</a></li>
+      <li><a href="#a14">Medalhas e Tabela de Feitos</a></li>
+      <li><a href="#a15">Mensagens e comunidade</a></li>
+      <li><a href="#a16">Historial, Palmarés e Arquivo</a></li>
+      <li><a href="#a17">Os meus dados</a></li>
+      <li><a href="#a18">Telemóvel e dúvidas</a></li>
+    </ul>
+    <div class="sec">Parte II · Staff do bar</div>
+    <ul>
+      <li><a href="#s1">Abrir e fechar o bar</a></li>
+      <li><a href="#s2">Dashboard e avisos</a></li>
+      <li><a href="#s3">Vender · Loja Bar</a></li>
+      <li><a href="#s4">Cartões "Não Cliente"</a></li>
+      <li><a href="#s5">Rodada Mista ao balcão</a></li>
+      <li><a href="#s6">Vender · Bilhetes e Merchandising</a></li>
+      <li><a href="#s7">Vender · Rifas &amp; Sorteios</a></li>
+      <li><a href="#s8">Cobrar dívidas e emitir recibo</a></li>
+      <li><a href="#s9">Recibos e consulta por nº de transação</a></li>
+      <li><a href="#s10">Dívidas em aberto</a></li>
+      <li><a href="#s11">Transações · Histórico · Ofertas</a></li>
+      <li><a href="#s12">MBWay e Pedidos · Mensagens</a></li>
+      <li><a href="#s13">Clientes e sócios</a></li>
+      <li><a href="#s14">Stock e Fornecedores</a></li>
+      <li><a href="#s15">Parceiros locais (validação)</a></li>
+      <li><a href="#s16">Simulação de consumos</a></li>
+      <li><a href="#s17">Lagarto Amarelo</a></li>
+    </ul>
+    <div class="sec">Parte III · Administração</div>
+    <ul>
+      <li><a href="#d1">Papéis e permissões</a></li>
+      <li><a href="#d2">Contas e relatórios</a></li>
+      <li><a href="#d3">Caixa e Banco · acertos</a></li>
+      <li><a href="#d4">Equipa e Direção</a></li>
+      <li><a href="#d5">Adesão de sócios</a></li>
+      <li><a href="#d6">Parceiros locais (configuração)</a></li>
+      <li><a href="#d7">Rifas (gestão)</a></li>
+      <li><a href="#d8">Definições do clube</a></li>
+      <li><a href="#d9">Arquivo e Palmarés editável</a></li>
+      <li><a href="#d10">Organização dos blocos</a></li>
+      <li><a href="#d11">Auditoria e segurança</a></li>
+      <li><a href="#d12">Rotina recomendada</a></li>
+    </ul>
+    <div class="sec">Parte IV · Transações</div>
+    <ul>
+      <li><a href="#t1">Numeração universal</a></li>
+      <li><a href="#t2">Tipos de movimento</a></li>
+      <li><a href="#t3">Correções, estornos e anulações</a></li>
+    </ul>
+  </div>
+
+  <!-- ===================== PARTE I ===================== -->
+  <div class="part" id="parte1">
+    <div class="kicker">Parte I</div>
+    <h2>Sócio · App cliente</h2>
+    <p>Portal de auto-serviço em <code>/socio/login</code> — funciona no telemóvel como uma app.</p>
+  </div>
+
+  <h2 id="adesao">Adesão e regras do sócio</h2>
 
   <h3>Como te tornares sócio (adesão)</h3>
   <div class="step"><div class="n">1</div><div>Preenche o formulário de adesão em <code>/aderir</code> (também disponível no ecrã de entrada e no portal do sócio em "Ainda não és sócio? Adere aqui"): nome, data de nascimento, telemóvel, morada, email e, se tiveres, o <strong>nº de sócio padrinho</strong>.</div></div>
@@ -58,49 +145,58 @@
       <tr><td><strong>Quotas</strong></td><td>São mensais (12 por ano). No painel do sócio o estado é: <strong>🟢 em dia</strong>, <strong>🟡 por regularizar</strong> e <strong>🔴 em dívida</strong>.</td></tr>
       <tr><td><strong>Pontos com quotas</strong></td><td>Só acumulas pontos com as quotas 🟢. Em 🔴 não pontuas e a app avisa-te para regularizar.</td></tr>
       <tr><td><strong>Valor dos pontos</strong></td><td><code>5 pontos = 1 €</code> para descontar no saldo a pagar.</td></tr>
-      <tr><td><strong>Aprovações da direção</strong></td><td>Adesões a sócio e pagamentos de cotas feitos na app ficam pendentes até a direção confirmar.</td></tr>
-      <tr><td><strong>Menores de 16 anos</strong></td><td>Ficam registados como <strong>tutelados</strong> do titular do agregado familiar, que responde pelas cotas.</td></tr>
-      <tr><td><strong>Sócio Honorário 👔</strong></td><td>Paga uma quota <strong>anual</strong> acordada com a direção (mínimo 20 €), tem condições especiais no bar e é convidado automático para os eventos.</td></tr>
+      <tr><td><strong>Aprovações da direção</strong></td><td>Adesões a sócio, talões de parceiros e pagamentos de cotas feitos na app ficam pendentes até a direção confirmar.</td></tr>
+      <tr><td><strong>Menores de 16 anos</strong></td><td>Ficam registados como <strong>tutelados</strong> do titular do agregado familiar, que responde pelas cotas e pelos consumos (pode haver limite mensal definido pela direção).</td></tr>
+      <tr><td><strong>Sócio Honorário 👔</strong></td><td>Paga uma quota <strong>anual</strong> acordada com a direção (mínimo 20 €), tem condições especiais no bar e é convidado automático para os eventos. A auto-ativação na app só existe se a direção a ligar.</td></tr>
       <tr><td><strong>Dados pessoais</strong></td><td>Cada sócio preenche foto e data de nascimento uma única vez (+2 pontos). Depois só o administrador os pode alterar.</td></tr>
     </tbody>
   </table>
-  <div class="info">A direção vê os pedidos pendentes e a lista de novos sócios aprovados no formulário de adesão (<code>/aderir</code>) e no painel de <strong>Pedidos</strong>; o aviso de novas adesões aparece no cabeçalho do painel.</div>
+  <div class="info">A direção vê os pedidos pendentes e a lista de novos sócios aprovados em <strong>Clientes e sócios → Adesão de sócios</strong> (<code>/clientes?tab=adesao</code>) e no painel de Pedidos; o aviso de novas adesões aparece no cabeçalho do painel.</div>
 
-  <h2>1. Entrar no portal</h2>
+  <h2 id="a1">1. Entrar no portal e recuperar PIN</h2>
   <div class="step"><div class="n">1</div><div>Vai a <code>/socio/login</code> no telemóvel ou computador.</div></div>
   <div class="step"><div class="n">2</div><div>Introduz o teu <strong>número de sócio</strong> (ex: 88).</div></div>
   <div class="step"><div class="n">3</div><div>O teu <strong>PIN</strong> é o nº de sócio com zeros à esquerda até completar 5 dígitos.<br/>Exemplo: sócio nº 88 → PIN <code>00088</code>. Sócio nº 101 → PIN <code>00101</code>.</div></div>
-  <div class="info">Se for a primeira vez e o PIN não funcionar, contacta o clube para verificar.</div>
+  <p>Se te esqueceres do PIN usa <strong>Recuperar PIN</strong>: indicas o nº de sócio e o telemóvel registado. O pedido segue para a direção, que redefine o PIN na ficha e te comunica o novo.</p>
+  <div class="info">Por segurança, um PIN errado ou um nº de sócio inexistente não revelam qual dos dois está mal.</div>
 
-  <h2>2. Ver a tua conta corrente</h2>
+  <h2 id="a2">2. Conta corrente, dívida e histórico</h2>
   <p>No portal vês 3 cartões em destaque:</p>
   <table>
     <thead><tr><th>Cartão</th><th>O que mostra</th></tr></thead>
     <tbody>
-      <tr><td><strong>A pagar</strong></td><td>Quanto deves ao bar. Se zero, está tudo regularizado.</td></tr>
-      <tr><td><strong>Pontos</strong></td><td>Pontos de fidelidade acumulados. 5 pts = 1€.</td></tr>
-      <tr><td><strong>Total consumido</strong></td><td>Soma histórica de tudo o que consumiste.</td></tr>
+      <tr><td><strong>A pagar</strong></td><td>Quanto deves ao bar. Se zero, está tudo regularizado. <strong>Detalhe ›</strong> abre a lista dos consumos em dívida, item a item.</td></tr>
+      <tr><td><strong>Pontos</strong></td><td>Pontos de fidelidade acumulados. 5 pts = 1 €.</td></tr>
+      <tr><td><strong>Total consumido</strong></td><td>Soma histórica de tudo o que consumiste; toca para abrir o histórico completo.</td></tr>
     </tbody>
   </table>
+  <p>No <strong>Histórico</strong> filtras por <strong>Hoje · Semana · Mês · Ano · Sempre</strong>. Cada pagamento tem o botão <strong>Recibo</strong>, que abre o talão com os consumos abatidos, o valor entregue e o troco — podes imprimir ou guardar em PDF.</p>
+  <div class="tip">O cabeçalho do portal cumprimenta-te conforme a hora do dia e mostra uma mensagem conforme o estado das quotas (em dia, por regularizar ou em dívida).</div>
 
-  <h2>3. Filtrar o histórico</h2>
-  <p>Na secção <strong>Histórico</strong> podes filtrar por <strong>Hoje · Semana · Mês · Ano · Sempre</strong>. Permite ver despesas dentro de um período específico.</p>
-  <p>Para cada pagamento, podes clicar em <strong>Recibo</strong> para abrir o talão (imprimir ou guardar como PDF).</p>
-
-  <h2>4. Pagar dívida por MBWay</h2>
+  <h2 id="a3">3. Pagar: MBWay, balcão e pontos</h2>
+  <h3>Pagar dívida por MBWay</h3>
   <div class="step"><div class="n">1</div><div>Clica em <strong>Pagar por MBWay</strong> no cartão "A pagar".</div></div>
   <div class="step"><div class="n">2</div><div>Envia o valor pelo MBWay para o número do clube indicado no modal.</div></div>
-  <div class="step"><div class="n">3</div><div>Preenche valor + nº MBWay usado + nota opcional, e <strong>Enviar pedido</strong>.</div></div>
-  <div class="step"><div class="n">4</div><div>O clube confirma manualmente — verás o estado mudar para "confirmado" e o saldo é atualizado.</div></div>
+  <div class="step"><div class="n">3</div><div>Preenche valor + nº MBWay usado + nota opcional e <strong>Enviar pedido</strong>.</div></div>
+  <div class="step"><div class="n">4</div><div>O clube confirma em <strong>MBWay e Pedidos</strong>; o saldo é atualizado e o recibo fica disponível.</div></div>
+  <h3>Pagar ao balcão</h3>
+  <p>Ao pedir consumo ou cotas podes escolher <strong>Pagar ao balcão</strong>. O pedido fica pendente e o staff regista o pagamento em numerário ou MBWay no momento em que efetivamente o recebe.</p>
+  <h3>Pagar com pontos</h3>
+  <p>Com 5 ou mais pontos podes descontar diretamente no saldo a pagar. <code>5 pts = 1 €</code>, em múltiplos de 5. O staff também pode aplicar os teus pontos ao cobrar no balcão.</p>
+  <div class="info">Um pagamento por MBWay pode descontar pontos: o valor em dinheiro a transferir é o que sobra depois do desconto.</div>
 
-  <h2>5. Pagar com pontos</h2>
-  <p>Se tens 5 ou mais pontos podes descontar diretamente no saldo a pagar. <code>5 pts = 1 €</code>. Os pontos têm de ser múltiplos de 5.</p>
+  <h2 id="a4">4. Pontos e extrato</h2>
+  <ul>
+    <li><strong>Sócio com quotas em dia:</strong> 1 ponto por cada 5 € consumidos.</li>
+    <li><strong>Cêntimos restantes</strong> acumulam para a próxima compra (rollover) — não perdes valor.</li>
+    <li><strong>Bónus:</strong> +2 pontos na primeira vez que preenches foto e data de nascimento.</li>
+    <li><strong>Aniversário:</strong> pontos iguais a <em>idade ÷ 4</em>, creditados no dia do aniversário desde que tenhas presença ou consumo nesse dia.</li>
+    <li><strong>Presenças:</strong> o streak de dias na sede tem prémios de pontos definidos pelo clube.</li>
+    <li><strong>Padrinho:</strong> +1 ponto por cada adesão aprovada que indicaste.</li>
+  </ul>
+  <p>O <strong>Extrato de pontos</strong> mostra todas as entradas e saídas com data, motivo e saldo.</p>
 
-  <h2>6. Acumulação de pontos</h2>
-  <p>Como sócio com cotas pagas: <strong>1 ponto por cada 5 € consumidos</strong>. Os cêntimos restantes <strong>acumulam para a próxima compra</strong> (rollover) — não perdes valor.</p>
-  <p>No <strong>Extrato de pontos</strong> vês todas as entradas e saídas, com data, motivo e saldo.</p>
-
-  <h2>7. Pagar cotas mensais</h2>
+  <h2 id="a5">5. Cotas mensais e sócio honorário</h2>
   <p>Como sócio pagas <strong>12 cotas anuais</strong>. No botão <strong>Pagar cotas</strong> vês um grid de Jan a Dez:</p>
   <table>
     <thead><tr><th>Cor</th><th>Significado</th></tr></thead>
@@ -110,52 +206,446 @@
       <tr><td>⚪ Cinza</td><td>Em aberto</td></tr>
     </tbody>
   </table>
-  <p>Seleciona os meses, envia por MBWay para o número da ARD, e o clube confirma o pagamento.</p>
+  <p>Seleciona os meses e escolhe <strong>MBWay</strong> (envias para o número da ARD e a direção confirma) ou <strong>balcão</strong> (pagas ao staff). A confirmação lança automaticamente a venda da cota na conta corrente.</p>
+  <div class="info"><strong>Sócio honorário:</strong> se a direção ativar a auto-ativação, aparece o botão para te tornares honorário na app; caso contrário a ativação é feita presencialmente com a direção.</div>
 
-  <h2>8. Pedir consumo ao bar</h2>
+  <h2 id="a6">6. Pedir consumo ao bar</h2>
   <p>No botão <strong>Pedir consumo</strong> (só aparece quando o bar está <strong>aberto</strong>) escolhe os produtos e envia o pedido:</p>
   <div class="step"><div class="n">1</div><div>Toca nos produtos para os juntar ao carrinho; ajusta as quantidades com <code>+</code>/<code>−</code> ou remove o item.</div></div>
-  <div class="step"><div class="n">2</div><div>Confirma o total e clica em <strong>Enviar pedido</strong>.</div></div>
-  <div class="step"><div class="n">3</div><div>O staff valida o pedido e ele é lançado na tua conta corrente.</div></div>
-  <div class="info">Se o bar estiver <strong>fechado</strong>, o botão é substituído pelo aviso "Bar Fechado · Aguarda Reabertura" e não é possível pedir consumo.</div>
-  <div class="info">Se tiveres a <strong>cota do mês em dívida</strong>, o portal pergunta se a queres pagar junto ao pedido — basta responder "Sim, juntar cota".</div>
+  <div class="step"><div class="n">2</div><div>Confirma o total e escolhe a forma de pagamento (conta corrente, MBWay ou balcão).</div></div>
+  <div class="step"><div class="n">3</div><div>O staff valida o pedido em <strong>MBWay e Pedidos → Pedidos de sócio</strong> e ele é lançado na tua conta corrente.</div></div>
+  <div class="info">Se o bar estiver <strong>fechado</strong>, o botão é substituído pelo aviso "Bar Fechado · Aguarda Reabertura".</div>
+  <div class="info">Se tiveres a <strong>cota do mês em dívida</strong>, o portal pergunta se a queres pagar junto ao pedido.</div>
+  <div class="info">A comida só pode ser pedida no horário definido pelo clube (16h–20h). Pedidos que ultrapassem o <strong>teto de crédito</strong> do sócio são bloqueados.</div>
+  <div class="tip">Um pedido pendente pode ser <strong>insistido</strong> após 5 minutos; o staff recebe um pop-up de aviso no cabeçalho.</div>
 
-  <h2>9. Ver o detalhe da dívida</h2>
-  <p>No cartão <strong>A pagar</strong> podes tocar no <strong>Detalhe ›</strong> para ver exactamente que consumos continuam por pagar, item a item, e o total em dívida.</p>
+  <h2 id="a7">7. Rodada Mista na app</h2>
+  <p>Na secção <strong>Rodada Mista</strong> podes abrir uma mesa com outros sócios (mínimo 2 pessoas), ver as mesas abertas e as últimas fechadas em que participaste.</p>
+  <ul>
+    <li><strong>Iniciar nova rodada mista:</strong> escolhes os sócios que estão à mesa; todos são notificados e fica registada a presença do dia.</li>
+    <li><strong>Pedir consumo:</strong> juntas produtos à mesa; o staff serve e lança a rodada.</li>
+    <li><strong>Conta:</strong> vês o total em aberto, quanto te caberia numa divisão em partes iguais e quanto já pagaste.</li>
+  </ul>
+  <div class="info">Se a direção desligar a Rodada Mista na app, esta secção mostra o aviso de indisponível — o balcão continua a funcionar normalmente.</div>
 
-  <h2>10. Foto + Aniversário (bónus de pontos)</h2>
+  <h2 id="a8">8. Rifas &amp; Sorteios</h2>
+  <p>Em <strong>Rifas &amp; Sorteios</strong> vês as rifas abertas e as últimas sorteadas.</p>
+  <div class="step"><div class="n">1</div><div>Escolhe a rifa e toca em <strong>Comprar números</strong>.</div></div>
+  <div class="step"><div class="n">2</div><div>Escolhe quantos números queres e paga <strong>na conta corrente</strong> ou <strong>com pontos</strong> (quando a rifa tem preço em pontos).</div></div>
+  <div class="step"><div class="n">3</div><div>Os números ficam reservados no teu nome; a compra em conta cria uma venda no teu extrato.</div></div>
+  <p>No sorteio recebes uma notificação no sino do portal e o vídeo do sorteio fica disponível na rifa. Os nomes dos participantes aparecem reduzidos por privacidade.</p>
+  <div class="info">Rifas <strong>pausadas</strong> pela direção não aparecem na app e não aceitam compras.</div>
+
+  <h2 id="a9">9. Parceiros locais e talões</h2>
+  <p>Nos <strong>Parceiros locais</strong> vês os parceiros aderentes e os pontos por cada 5 € de compra.</p>
+  <div class="step"><div class="n">1</div><div>Fotografa o talão de compra e envia pela app, indicando o parceiro, a data e o valor.</div></div>
+  <div class="step"><div class="n">2</div><div>O talão fica <strong>pendente</strong> até a direção validar (a leitura automática só confirma parceiro, data e valor).</div></div>
+  <div class="step"><div class="n">3</div><div>Quando é aceite recebes uma mensagem no sino com os pontos ganhos; se for rejeitado recebes o motivo.</div></div>
+  <table>
+    <thead><tr><th>Regra</th><th>Detalhe</th></tr></thead>
+    <tbody>
+      <tr><td>Limite diário</td><td>Máximo <strong>3 talões por dia</strong>.</td></tr>
+      <tr><td>Prazo</td><td>Submissão até <strong>48 h</strong> após a compra.</td></tr>
+      <tr><td>Pontos</td><td><code>floor(valor ÷ 5,01) × pontos do parceiro</code>, apenas com quotas 🟢. As frações ficam em conta para a próxima compra.</td></tr>
+      <tr><td>Duplicados</td><td>O mesmo nº de documento não pode ser usado duas vezes.</td></tr>
+      <tr><td>Presença</td><td>Um talão validado conta como presença do dia no calendário (com o selo do parceiro).</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="a10">10. Bilhetes e merchandising</h2>
+  <p>O botão <strong>Comprar bilhete</strong> abre a venda de bilhetes e artigos de merchandising do clube. A compra fica registada na tua conta corrente e o staff entrega o artigo ou o bilhete no balcão.</p>
+
+  <h2 id="a11">11. Cartão de Sócio Digital</h2>
+  <p>O <strong>Cartão de Sócio</strong> mostra um QR dinâmico que muda a cada minuto. Mostra-o no balcão para identificação; o staff valida o código na app. Não é preciso imprimir cartão.</p>
+
+  <h2 id="a12">12. Agregado familiar</h2>
+  <ul>
+    <li>O sócio titular inscreve os dependentes (filhos e menores a cargo) no <strong>Agregado familiar</strong>.</li>
+    <li>Cada dependente fica ligado ao titular, que responde pelas cotas e pelos consumos.</li>
+    <li>O titular pode pagar as cotas dos dependentes por MBWay a partir do agregado.</li>
+    <li>A direção pode definir um <strong>limite mensal de consumo</strong> para os menores; o portal mostra o valor já usado no mês.</li>
+  </ul>
+
+  <h2 id="a13">13. As minhas presenças</h2>
+  <p>O calendário <strong>As Minhas Presenças</strong> mostra os dias em que estiveste na sede (consumo, pedido servido ou talão de parceiro).</p>
+  <ul>
+    <li>Setas para navegar entre meses; o mês seguinte só abre quando chega.</li>
+    <li><strong>Aniversários:</strong> cada dia com aniversário de sócio mostra o nº de sócio (ex.: 🎂88); o teu tem destaque.</li>
+    <li><strong>Streak:</strong> dias consecutivos de presença e prémios de pontos definidos pelo clube.</li>
+  </ul>
+
+  <h2 id="a14">14. Medalhas e Tabela de Feitos</h2>
+  <p>As <strong>medalhas</strong> são conquistas calculadas a partir da tua atividade: consumos, presenças, rodadas mistas, quotas, eventos (sueca, clássicos), apadrinhamentos e sócio honorário. Vês as ganhas e as que faltam desbloquear. A <strong>Tabela de Feitos</strong> mostra a classificação mensal dos sócios.</p>
+
+  <h2 id="a15">15. Mensagens e comunidade</h2>
+  <ul>
+    <li><strong>Mensagens:</strong> conversa privada com a associação (assunto + texto) e respostas da direção. Abrir o sino marca as notificações como lidas.</li>
+    <li><strong>Comunidade:</strong> mural aberto a todos os sócios, onde podes publicar e responder. Os comunicados oficiais (sorteios, avisos) aparecem como "Lagarto Amarelo".</li>
+  </ul>
+
+  <h2 id="a16">16. Historial, Palmarés e Arquivo</h2>
+  <p>Consulta a história do clube, os plantéis por época, o palmarés, os resultados oficiais e os documentos do arquivo. É só de leitura — a edição é feita pela direção.</p>
+
+  <h2 id="a17">17. Os meus dados</h2>
   <div class="step"><div class="n">1</div><div>No botão <strong>Foto + Aniversário</strong> envias a tua foto (jpg/png, máx 1 MB) e a data de nascimento.</div></div>
-  <div class="step"><div class="n">2</div><div>Quando ambos estiverem preenchidos pela primeira vez ganhas <strong>+2 pontos</strong> de bónus.</div></div>
-  <div class="info">Após guardar, só o administrador pode alterar estes dados.</div>
+  <div class="step"><div class="n">2</div><div>Quando ambos ficam preenchidos pela primeira vez ganhas <strong>+2 pontos</strong>.</div></div>
+  <p>Em <strong>Os meus dados</strong> podes editar telemóvel, email e morada. Nome, nº de sócio e PIN só se alteram com o clube.</p>
 
-  <h2>11. Mensagens e Chat da comunidade</h2>
-  <p>Em <strong>Mensagens</strong> trocas mensagens privadas com a associação (assunto + texto) e vês as respostas da direção.</p>
-  <p>Em <strong>Comunidade</strong> participas no chat aberto a todos os sócios — podes responder a mensagens de outros membros.</p>
-
-  <h2>12. Comprar bilhetes</h2>
-  <p>A venda de bilhetes para o <strong>Estádio Dia Gonçalves</strong> estará disponível em breve — o botão <strong>Comprar bilhete</strong> já está visível no portal.</p>
-
-  <h2>13. Atualizar os teus dados</h2>
-  <p>Na secção <strong>Os meus dados</strong> podes editar telemóvel, email e morada. Não podes alterar o teu nome ou nº de sócio — pede ao clube.</p>
-
-  <h2>14. Funciona no telemóvel?</h2>
-  <p>Sim! O portal está optimizado para telemóveis. Recomendamos <strong>adicionar ao ecrã principal</strong>:</p>
+  <h2 id="a18">18. Telemóvel e dúvidas</h2>
+  <p>O portal está otimizado para telemóveis. Recomendamos <strong>adicionar ao ecrã principal</strong>:</p>
   <ul>
     <li><strong>iPhone / Safari</strong>: botão Partilhar → "Adicionar ao Ecrã Principal".</li>
     <li><strong>Android / Chrome</strong>: menu (⋮) → "Adicionar ao ecrã principal".</li>
   </ul>
+  <p>Para dúvidas contacta o bar do clube ou um membro da direção. O administrador pode redefinir o PIN na ficha do sócio.</p>
 
-  <h2>15. Dúvidas?</h2>
-  <p>Contacta o bar do clube ou um membro da direção. Em caso de problemas com o PIN, o administrador pode redefini-lo.</p>
+  <!-- ===================== PARTE II ===================== -->
+  <div class="part" id="parte2">
+    <div class="kicker">Parte II</div>
+    <h2>Staff · Bar</h2>
+    <p>Uso diário ao balcão: abrir o bar, vender, cobrar, validar pedidos e repor stock.</p>
+  </div>
+
+  <h2 id="s1">19. Abrir e fechar o bar</h2>
+  <p>O estado do bar aparece no topo de todas as páginas. Com o bar fechado a venda continua a ser possível, mas o sistema avisa ("bar fechado") e o portal do sócio bloqueia pedidos.</p>
+  <div class="step"><div class="n">1</div><div>Carrega no interruptor do bar e escolhe <strong>Abrir bar</strong>.</div></div>
+  <div class="step"><div class="n">2</div><div>Declara o <strong>dinheiro em caixa ao abrir</strong>. O campo aceita vírgula (<code>12,50</code>) e milhares (<code>1.234,56</code>); vem pré-preenchido com o saldo que a app tem na gaveta e mostra a diferença em tempo real.</div></div>
+  <div class="step"><div class="n">3</div><div>Confirma. Se a diferença for de 1 cêntimo ou mais, o sistema cria um <strong>alerta de abertura</strong> com a análise das causas prováveis e o detalhe dos movimentos do dia.</div></div>
+  <p>O fecho do bar usa a mesma comparação com o saldo acumulado da gaveta. Os alertas ficam em <strong>Caixa e Banco</strong> e no aviso do cabeçalho até um administrador os marcar como vistos.</p>
+  <div class="info">Ao fim da noite o bar avisa do fecho a partir das 2h. O fecho não apaga saldos: o dinheiro transita para o dia seguinte.</div>
+
+  <h2 id="s2">20. Dashboard e avisos</h2>
+  <p>O <strong>Dashboard</strong> abre com a saudação, a hora e a data, e cartões com os indicadores do dia: vendas, a receber de clientes, pessoas em dívida, valor em caixa, valor em banco, stock e sócios. O olho revela os valores que ficam mascarados por omissão (voltam a mascarar após alguns segundos).</p>
+  <p>No cabeçalho, as <strong>pills de aviso</strong> abrem diretamente o trabalho pendente:</p>
+  <table>
+    <thead><tr><th>Aviso</th><th>Abre</th></tr></thead>
+    <tbody>
+      <tr><td>Pedidos / MBWay / Mensagens</td><td><strong>MBWay e Pedidos</strong> com o filtro certo</td></tr>
+      <tr><td>N adesões</td><td><strong>Clientes e sócios → Adesão de sócios</strong></td></tr>
+      <tr><td>N talões</td><td><strong>Parceiros locais</strong> com os talões pendentes</td></tr>
+      <tr><td>Alerta de caixa</td><td><strong>Caixa e Banco</strong> (diferença na abertura)</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="s3">21. Vender · Loja Bar</h2>
+  <p><strong>Vender</strong> tem três separadores: <strong>Loja Bar</strong>, <strong>Bilhetes e Merchandising</strong> e <strong>Rifas &amp; Sorteios</strong>.</p>
+  <h3>Passo a passo</h3>
+  <div class="step"><div class="n">1</div><div>Escolhe o <strong>Cliente / Sócio</strong> (pesquisa por nome, nº de sócio ou telefone). A bola junto ao nome mostra as quotas: 🟢 em dia, 🟡 por regularizar, 🔴 em dívida.</div></div>
+  <div class="step"><div class="n">2</div><div>Se não houver cliente identificado, usa um cartão <strong>Não Cliente</strong> (ver secção seguinte).</div></div>
+  <div class="step"><div class="n">3</div><div>Adiciona produtos ao carrinho (grelha ou lista, com pesquisa). As <strong>Venda rápida</strong> e os produtos mais vendidos estão no topo.</div></div>
+  <div class="step"><div class="n">4</div><div>Se for <strong>oferta da casa</strong>, ativa o botão (admin/tesoureiro) ou marca itens individuais como oferta.</div></div>
+  <div class="step"><div class="n">5</div><div>Confirma a venda. O stock é descontado e a dívida entra na conta do cliente.</div></div>
+  <div class="info">Produtos <strong>indisponíveis</strong> não aparecem na venda. A <strong>comida</strong> só é vendida entre as 16h e as 20h (admin/tesoureiro podem vender a qualquer hora).</div>
+  <div class="tip">A <strong>conta da casa</strong> vende a 0 € para o cliente e gera automaticamente uma despesa no fornecedor virtual F00, para o stock e as contas ficarem certos.</div>
+
+  <h2 id="s4">22. Cartões "Não Cliente"</h2>
+  <p>Para consumo sem ficha de sócio (visitas, convidados) usam-se fichas temporárias:</p>
+  <ul>
+    <li>Máximo <strong>3 fichas ativas</strong> ao mesmo tempo; aparece como cartão na aba Vender.</li>
+    <li>O lápis do cartão permite <strong>renomear</strong> a ficha, <strong>editar os consumos em aberto</strong> e <strong>transferir para um sócio</strong> (as vendas passam para a conta do sócio e a vaga fica livre).</li>
+    <li>Quando o saldo fica a 0,00 € a ficha é <strong>arquivada automaticamente</strong> e deixa de contar nos totais; se voltar a ter dívida, reabre.</li>
+    <li>Estas vendas aparecem em Transações como <strong>Venda Não Cliente</strong> e não acumulam pontos.</li>
+  </ul>
+
+  <h2 id="s5">23. Rodada Mista ao balcão</h2>
+  <p>O cartão <strong>Mesa de grupo · Rodada Mista</strong> abre o modal para servir um grupo de sócios.</p>
+  <div class="step"><div class="n">1</div><div>Escolhe os sócios da mesa (mínimo 2). Os membros da última mesa vêm pré-selecionados; podes retirar com o X ou acrescentar outros.</div></div>
+  <div class="step"><div class="n">2</div><div>Em <strong>Modo fácil</strong> escolhes quem paga e a forma de pagamento: "Uma pessoa paga tudo" liquida todas as rodadas em aberto; "Dividir por todos" divide em partes iguais.</div></div>
+  <div class="step"><div class="n">3</div><div>Para lançar mais uma rodada usa os atalhos dos produtos mais vendidos e <strong>Lançar rodada rápida</strong>, ou "Escolher consumos um a um".</div></div>
+  <div class="step"><div class="n">4</div><div>No fim, o modal mostra o detalhe das rodadas e o botão <strong>Imprimir talão</strong> (cada rodada com os produtos e quem estava à mesa).</div></div>
+  <ul>
+    <li><strong>Quem paga</strong> nunca vem pré-selecionado: o staff escolhe quem assume cada rodada.</li>
+    <li><strong>Divisão por consumo</strong> pode ser feita às prestações: divides as unidades já servidas e a mesa fica aberta até estar tudo atribuído.</li>
+    <li><strong>Retirar sócio</strong> de uma mesa aberta só o retira a partir dessa rodada; as anteriores continuam a contar para ele.</li>
+    <li>O lápis permite <strong>renomear a mesa</strong>. Mesas fechadas ficam no histórico.</li>
+  </ul>
+
+  <h2 id="s6">24. Vender · Bilhetes e Merchandising</h2>
+  <p>O separador <strong>Bilhetes e Merchandising</strong> lista os artigos de merchandising e bilhetes. Escolhe o cliente, a quantidade e regista a venda — entra na conta corrente como qualquer consumo e o stock de merchandising é descontado.</p>
+
+  <h2 id="s7">25. Vender · Rifas &amp; Sorteios</h2>
+  <h3>Criar uma rifa</h3>
+  <div class="step"><div class="n">1</div><div>Em <strong>Rifas &amp; Sorteios</strong> carrega em <strong>+ Nova rifa</strong>.</div></div>
+  <div class="step"><div class="n">2</div><div>Indica nome, prémio (com imagem opcional), número de números (2 a 500), preço em euros e/ou em pontos, modo de sorteio (manual ou automático) e nota.</div></div>
+  <div class="step"><div class="n">3</div><div>Grava. A rifa fica <strong>Aberta</strong> e aparece também na app do sócio e no cartão do POS.</div></div>
+  <h3>Vender números</h3>
+  <p>Em <strong>Vender números</strong> escolhe o cliente (ou ficha temporária), os números e a forma de pagamento: <strong>conta corrente</strong> (cria uma venda com nº de transação) ou <strong>pontos</strong> (desconta do saldo de pontos). Os números reservados não podem ser vendidos duas vezes.</p>
+  <h3>Gerir</h3>
+  <table>
+    <thead><tr><th>Ação</th><th>Efeito</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Pausar / Reativar</strong></td><td>A rifa deixa de aceitar vendas, sai do POS e da app; os números já vendidos mantêm-se.</td></tr>
+      <tr><td><strong>Editar</strong> (lápis)</td><td>Corrige nome, prémio, preço, pontos, modo de sorteio ou nota. A grelha não pode ficar abaixo dos números já vendidos.</td></tr>
+      <tr><td><strong>Sortear agora</strong></td><td>Sorteia entre os números vendidos, anima a tômbola, grava o vídeo, notifica todos os sócios e publica no mural.</td></tr>
+      <tr><td><strong>Eliminar</strong> (admin)</td><td>Apaga a rifa mesmo com vendas; as vendas ficam nas Transações e o Audit Log guarda o registo.</td></tr>
+    </tbody>
+  </table>
+  <div class="info">No modo <strong>automático</strong> o sorteio corre sozinho quando o último número é vendido.</div>
+
+  <h2 id="s8">26. Cobrar dívidas e emitir recibo</h2>
+  <p>Em <strong>Dívidas em aberto</strong> ou na ficha do cliente, o botão <strong>Pagamento</strong> abre o modal de cobrança:</p>
+  <div class="step"><div class="n">1</div><div>Escolhe o que está a ser pago: a dívida toda, vendas específicas ou um valor livre.</div></div>
+  <div class="step"><div class="n">2</div><div>Indica o valor entregue (<strong>numerário / MBWay</strong>). O modal calcula o que fica por pagar, o troco e a gratificação.</div></div>
+  <div class="step"><div class="n">3</div><div>Opcional: aplicar <strong>pontos</strong> (múltiplos de 5), registar <strong>gratificação</strong> ou deixar o <strong>troco como crédito</strong> em conta.</div></div>
+  <div class="step"><div class="n">4</div><div>Confirma. O recibo fica disponível para imprimir e o pagamento entra nas Transações com nº próprio.</div></div>
+  <div class="info">A gratificação é receita da casa e não abate à dívida. O troco devolvido sai da gaveta; o troco em crédito fica no saldo do cliente.</div>
+  <div class="warn">Estorno de pagamento: o autor pode estornar até <strong>5 minutos</strong>; depois disso só admin ou tesoureiro.</div>
+
+  <h2 id="s9">27. Recibos e consulta por nº de transação</h2>
+  <p>Todas as vendas e pagamentos têm um <strong>nº de transação</strong> único. Em <strong>Transações</strong> podes procurar por esse número e abrir a 2ª via do talão, com os produtos, o valor entregue, o abatido à dívida e o troco.</p>
+  <ul>
+    <li>O talão imprime em A6 e pode ser guardado em PDF.</li>
+    <li>O recibo de pagamento detalha as vendas abatidas e, nas rodadas mistas, as rodadas servidas.</li>
+    <li>Após uma cobrança o sistema pergunta "Enviar recibo?" — podes enviar ao cliente.</li>
+  </ul>
+
+  <h2 id="s10">28. Dívidas em aberto</h2>
+  <p>A página lista todos os clientes com saldo em dívida, com o total e a antiguidade. Cada linha tem <strong>Pagamento</strong> para cobrar sem sair da página e a ordenação permite ver a <strong>dívida maior/menor</strong>, a mais <strong>recente/antiga</strong> e por <strong>nome</strong>.</p>
+
+  <h2 id="s11">29. Transações · Histórico · Ofertas</h2>
+  <table>
+    <thead><tr><th>Separador</th><th>Conteúdo</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Transações</strong></td><td>Vendas, pagamentos, encomendas e despesas de fornecedores, retiradas e acertos, com filtros por data, tipo e utilizador.</td></tr>
+      <tr><td><strong>Histórico</strong></td><td>Histórico detalhado com o Audit Log e impressão A4 (escondido para funcionários).</td></tr>
+      <tr><td><strong>Ofertas da casa</strong></td><td>Todas as ofertas registadas. O funcionário só vê as suas.</td></tr>
+    </tbody>
+  </table>
+  <div class="info">Um <strong>funcionário</strong> vê o financeiro limitado aos últimos <strong>30 dias</strong>.</div>
+
+  <h2 id="s12">30. MBWay e Pedidos · Mensagens</h2>
+  <p>Esta área tem três separadores:</p>
+  <ul>
+    <li><strong>MBWay:</strong> pedidos de pagamento enviados pelos sócios (consumo, cotas ou pagamento ao balcão). Confirma quando o dinheiro entra (lança a venda/pagamento) ou rejeita com motivo. A coluna mostra "Balcão" quando o sócio escolheu pagar presencialmente.</li>
+    <li><strong>Pedidos de sócio:</strong> pedidos de consumo feitos na app ou via Lagarto. Aprovar cria a venda na conta do sócio e desconta stock; rejeitar não altera a conta.</li>
+    <li><strong>Mensagens:</strong> mensagens privadas dos sócios. Responde e o sócio vê no sino do portal; as lidas ficam marcadas "✓ Lida pelo sócio".</li>
+  </ul>
+
+  <h2 id="s13">31. Clientes e sócios</h2>
+  <p><strong>Clientes e sócios</strong> tem três separadores: <strong>Clientes e sócios</strong>, <strong>Tabela de Feitos</strong> e <strong>Adesão de sócios</strong>.</p>
+  <h3>Ficha do cliente / sócio</h3>
+  <ul>
+    <li><strong>Dados e contactos:</strong> nome, telemóvel, email, morada e nota (nome e nº de sócio só se alteram pela direção).</li>
+    <li><strong>Quotas:</strong> grid dos 12 meses, estado 🟢/🟡/🔴 e botão <strong>Lançar cotas</strong> para pagar em lote.</li>
+    <li><strong>Conta corrente:</strong> dívida, histórico, extrato de pontos e <strong>Recibo</strong> em cada pagamento.</li>
+    <li><strong>Conquistas:</strong> medalhas ganhas e por desbloquear.</li>
+    <li><strong>Direção:</strong> cargo em funções e mandatos anteriores (só admin/tesoureiro/presidente).</li>
+    <li><strong>Foto e data de nascimento:</strong> só a direção pode alterar depois de o sócio as preencher.</li>
+    <li><strong>Imprimir relatório A4</strong> com a situação do sócio.</li>
+  </ul>
+  <div class="tip">Em <strong>Clientes e sócios</strong> existem ainda as ferramentas de <strong>Lançar cotas</strong> em lote e a <strong>Simulação de consumos</strong> (ver secção própria).</div>
+
+  <h2 id="s14">32. Stock e Fornecedores</h2>
+  <p><strong>Stock</strong> tem dois separadores: <strong>Stock</strong> e <strong>Fornecedores</strong> (este só para admin, tesoureiro e presidente).</p>
+  <h3>Produtos</h3>
+  <ul>
+    <li>Cada produto tem preço, quantidade, stock mínimo, categoria e flags: <strong>cota</strong>, <strong>comida</strong>, <strong>indisponível</strong> e <strong>conta da casa</strong>.</li>
+    <li>O stock baixo fica destacado; <strong>Repor</strong> registra a entrada de mercadoria.</li>
+    <li>O interruptor <strong>Indisponível</strong> esconde o produto da venda e do portal sem apagar stock.</li>
+  </ul>
+  <h3>Fornecedores</h3>
+  <ul>
+    <li>Cada fornecedor tem um código automático <strong>F01, F02…</strong> (a conta da casa é <strong>F00</strong>).</li>
+    <li><strong>Encomendas</strong> e <strong>despesas</strong> ficam em dívida até serem pagas, com nº de transação e possibilidade de imprimir extrato.</li>
+  </ul>
+
+  <h2 id="s15">33. Parceiros locais (validação)</h2>
+  <p>Em <strong>Parceiros locais</strong> a direção valida os talões enviados pelos sócios.</p>
+  <ul>
+    <li>Cada talão mostra a fotografia, o parceiro, a data, o valor e o nº de documento.</li>
+    <li><strong>Validar</strong> atribui os pontos e a presença do dia (só com quotas 🟢); <strong>Rejeitar</strong> pede o motivo e o sócio é avisado.</li>
+    <li><strong>Ler o talão</strong> volta a passar a fotografia pela leitura automática, que confirma parceiro, data e valor — não valida sozinha.</li>
+    <li><strong>Anular</strong> um talão já validado retira os pontos atribuídos e a presença; o talão fica como anulado e não pode ser revalidado.</li>
+  </ul>
+  <p>O cartão do topo mostra a <strong>receita indireta</strong> gerada pelos talões registados, no total e por parceiro.</p>
+
+  <h2 id="s16">34. Simulação de consumos</h2>
+  <p>Ferramenta de teste em <strong>Clientes e sócios</strong> (admin/tesoureiro/presidente). Distribui um valor por vendas aleatórias de clientes para testar relatórios.</p>
+  <ul>
+    <li>As vendas ficam marcadas como <strong>Simulação (teste)</strong> e não mexem no stock, pontos ou presenças.</li>
+    <li><strong>Tornar efetiva</strong> converte-as em consumos reais: abate stock, atribui pontos e marca presença.</li>
+    <li><strong>Limpar simulações</strong> remove todas as vendas de teste e devolve os saldos.</li>
+  </ul>
+
+  <h2 id="s17">35. Lagarto Amarelo</h2>
+  <p>O assistente do clube responde a perguntas sobre stock, dívidas, consumos, fornecedores, adesões e história do clube, e pode preparar ações:</p>
+  <ul>
+    <li><strong>Encomenda</strong> para um cliente (pedido de consumo), <strong>abate</strong> de produto ou <strong>produto novo</strong>.</li>
+    <li>As ações ficam <strong>pendentes</strong> e só correm quando o staff confirma (ou rejeita). Um pedido confirmado entra na fila de Pedidos de sócio.</li>
+  </ul>
+
+  <!-- ===================== PARTE III ===================== -->
+  <div class="part" id="parte3">
+    <div class="kicker">Parte III</div>
+    <h2>Administração</h2>
+    <p>Dinheiro, direção, aprovações, configuração e auditoria.</p>
+  </div>
+
+  <h2 id="d1">36. Papéis e permissões</h2>
+  <table>
+    <thead><tr><th>Papel</th><th>Permissões</th></tr></thead>
+    <tbody>
+      <tr><td><strong>admin</strong></td><td>Tudo: produtos e clientes (criar/editar/eliminar), diretório de sócios, PIN, MBWay, acertos, audit log, equipa, configuração do clube, organização dos blocos, documentação.</td></tr>
+      <tr><td><strong>tesoureiro</strong></td><td>Stock, vendas, pagamentos, MBWay, PIN, acertos (pedido e aprovação). <strong>Não elimina</strong> clientes nem produtos.</td></tr>
+      <tr><td><strong>presidente</strong></td><td>Visão de direção: relatórios, adesões, parceiros, rifas, ficha de sócio com cargos. Sem eliminação de fichas.</td></tr>
+      <tr><td><strong>funcionario</strong></td><td>Vende, cobra, valida pedidos. Edita/cancela vendas <strong>só suas</strong> até <strong>24h</strong>; estorna pagamentos seus até <strong>5 min</strong>. Financeiro limitado a <strong>30 dias</strong>.</td></tr>
+      <tr><td><strong>sócio</strong></td><td>App cliente: conta corrente, pagamentos, cotas, pedidos, rodadas, rifas, talões, mensagens, cartão digital.</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="d2">37. Contas e relatórios</h2>
+  <ul>
+    <li>Filtro por período com atalhos (incluindo <strong>Trimestre</strong>) e comparação de receitas e despesas.</li>
+    <li><strong>PDF mensal</strong> e <strong>PDF trimestral</strong> prontos a imprimir ou guardar.</li>
+    <li>O cartão <strong>Saldo</strong> mostra o saldo do período e, por baixo, o <strong>Total em caixa + banco</strong> com a decomposição (numerário, banco, MBWay).</li>
+    <li>Relatórios por cliente (A4), extrato de fornecedor e histórico de vendas com filtros e impressão.</li>
+  </ul>
+
+  <h2 id="d3">38. Caixa e Banco · acertos</h2>
+  <h3>Três valores, três destinos</h3>
+  <table>
+    <thead><tr><th>Valor</th><th>O que inclui</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Valor em caixa</strong></td><td>Só o numerário da gaveta, desde o último acerto (depósitos, transferências e despesas em caixa incluídos).</td></tr>
+      <tr><td><strong>Valor em banco</strong></td><td>MBWay recebido (entra direto) + depósitos e movimentos bancários.</td></tr>
+      <tr><td><strong>Acertos</strong></td><td>Movimentos que repõem o saldo de referência — não são receita nem despesa.</td></tr>
+    </tbody>
+  </table>
+  <h3>Acerto com dois administradores</h3>
+  <div class="step"><div class="n">1</div><div>No painel <strong>Acerto</strong> (só admin) abre o cadeado com a palavra-passe do administrador.</div></div>
+  <div class="step"><div class="n">2</div><div>Escolhe o acerto: <strong>caixa</strong>, <strong>banco</strong>, <strong>MBWay</strong>, <strong>conta de sócio/cliente</strong> ou <strong>conta de fornecedor</strong>.</div></div>
+  <div class="step"><div class="n">3</div><div>O pedido fica pendente. Um <strong>segundo administrador</strong> confirma com a sua palavra-passe — o sistema recusa se for a mesma pessoa.</div></div>
+  <p>Zerar a conta de um sócio põe o saldo a 0; zerar a conta de um fornecedor fecha as encomendas e despesas em dívida como abatidas. Todas as operações ficam no Audit Log.</p>
+  <p>O bloco <strong>Alertas de abertura</strong> mostra as diferenças detetadas ao abrir/fechar o bar, com a análise e o detalhe do dia, e o botão "Marcar como visto" (só admin).</p>
+
+  <h2 id="d4">39. Equipa e Direção</h2>
+  <ul>
+    <li><strong>Direção</strong> (<code>/equipa</code>) gere os utilizadores de staff: criar conta, definir papel (admin, tesoureiro, presidente, funcionário) e desativar acessos.</li>
+    <li>Por baixo, <strong>Direção em funções</strong> lista os sócios com cargo (incluindo Assembleia Geral e Conselho Fiscal) e <strong>Direções anteriores</strong> os mandatos, com ligação à ficha de cada sócio.</li>
+    <li>Cargos e mandatos editam-se na ficha do sócio, nos campos de direção (admin/tesoureiro/presidente).</li>
+  </ul>
+
+  <h2 id="d5">40. Adesão de sócios</h2>
+  <p>Em <strong>Clientes e sócios → Adesão de sócios</strong> a direção vê os pedidos pendentes e os últimos sócios aprovados.</p>
+  <ul>
+    <li><strong>Aprovar</strong> atribui o nº de sócio sequencial, cria o PIN automático e dá +1 ponto ao padrinho.</li>
+    <li><strong>Rejeitar</strong> não cria sócio nem atribui número.</li>
+    <li>A mesma fila existe em <strong>MBWay e Pedidos</strong>; o aviso "N adesões" no cabeçalho leva diretamente à aba.</li>
+  </ul>
+
+  <h2 id="d6">41. Parceiros locais (configuração)</h2>
+  <ul>
+    <li>Criar/editar parceiros com nome, emoji e <strong>pontos por cada 5 €</strong>.</li>
+    <li>A checkbox <strong>Parceria ativa</strong> coloca ou retira o parceiro da app do sócio.</li>
+    <li>O cartão de receita indireta soma os talões registados (pendentes e validados); rejeitados e anulados ficam de fora.</li>
+  </ul>
+
+  <h2 id="d7">42. Rifas (gestão)</h2>
+  <p>A gestão completa está em <strong>Vender → Rifas &amp; Sorteios</strong> (ver Parte II). Do lado da administração:</p>
+  <ul>
+    <li>Uma rifa pode ser <strong>pausada</strong> a qualquer momento sem perder números vendidos.</li>
+    <li>O preço e o custo em pontos podem ser alterados para lançar promoções; os números já vendidos mantêm o preço de compra.</li>
+    <li><strong>Eliminar</strong> é só para admin e fica registado no Audit Log com o nº de números vendidos e o valor.</li>
+    <li>Cada venda em conta cria uma venda com nº de transação; as compras em pontos ficam no extrato de pontos.</li>
+  </ul>
+
+  <h2 id="d8">43. Definições do clube</h2>
+  <table>
+    <thead><tr><th>Definição</th><th>Onde</th><th>Efeito</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Honorário na app</strong></td><td>Clientes e sócios</td><td>Ligado, o sócio pode ativar-se como honorário na app; desligado (por omissão), só presencialmente.</td></tr>
+      <tr><td><strong>Rodada Mista na app</strong></td><td>Clientes e sócios e cartão da mesa em Vender</td><td>Ligado (por omissão), o sócio pode abrir mesas na app; desligado, o balcão continua a funcionar.</td></tr>
+      <tr><td><strong>Valor da cota</strong></td><td>Configuração do servidor</td><td>Valor mensal aplicado às 12 cotas anuais.</td></tr>
+      <tr><td><strong>Teto de crédito</strong></td><td>Ficha do sócio / configuração</td><td>Bloqueia pedidos que ultrapassem o limite de fiado.</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="d9">44. Arquivo e Palmarés editável</h2>
+  <p>Em <strong>Arquivo</strong> a direção consulta e edita a história oficial do clube: identidade e estatutos, apoios municipais, património (Campo Dias Gonçalves), cronologia, plantéis por época, palmarés, resultados oficiais da AF Guarda e tradições.</p>
+  <ul>
+    <li>O botão <strong>Editar</strong> só ativa depois de os dados carregarem.</li>
+    <li>Cada separador tem o seu editor, com remover e acrescentar itens.</li>
+    <li>O que é gravado sobrepõe-se ao arquivo original e é o que os sócios veem na app.</li>
+  </ul>
+
+  <h2 id="d10">45. Organização dos blocos</h2>
+  <p>Só a direção (admin) pode organizar os blocos das páginas.</p>
+  <ul>
+    <li>O botão de organização fica no cabeçalho da barra lateral, debaixo do cadeado dos textos.</li>
+    <li>Com o modo ligado podes <strong>mover blocos</strong> para cima/baixo e <strong>enviá-los para outra aba</strong> do menu (só os blocos autónomos, que sabem buscar os próprios dados).</li>
+    <li>A organização é guardada no servidor: todos os utilizadores veem a mesma ordem. Há um botão para repor a página original.</li>
+    <li>O <strong>cadeado</strong> abre a edição dos textos do portal (títulos, etiquetas e textos do cartão de consumo), gravando para todos.</li>
+  </ul>
+
+  <h2 id="d11">46. Auditoria e segurança</h2>
+  <ul>
+    <li>O <strong>Audit Log</strong> registra criação, edição, eliminação, pagamentos, estornos, acertos, rifas, talões, adesões e configurações, com utilizador e data.</li>
+    <li>Vendas editáveis/canceláveis pelo funcionário apenas até 24h e só as suas; estornos até 5 minutos.</li>
+    <li>Acertos exigem dois administradores diferentes.</li>
+    <li>Nenhuma eliminação apaga o histórico financeiro: vendas e pagamentos mantêm o nº de transação.</li>
+  </ul>
+
+  <h2 id="d12">47. Rotina recomendada</h2>
+  <h4>Diária</h4>
+  <ul>
+    <li>Abrir o bar declarando o dinheiro em caixa; confirmar se há alerta de diferença.</li>
+    <li>Tratar MBWay pendentes, pedidos de sócio e talões de parceiros (avisos do cabeçalho).</li>
+    <li>Antes de fechar: cobrar dívidas do dia, conferir a gaveta e fechar o bar.</li>
+  </ul>
+  <h4>Semanal</h4>
+  <ul>
+    <li>Repor stock e lançar encomendas/despesas de fornecedores.</li>
+    <li>Rever adesões pendentes e mensagens dos sócios.</li>
+  </ul>
+  <h4>Mensal</h4>
+  <ul>
+    <li>Fechar as cotas do mês e conferir os sócios em dívida.</li>
+    <li>Emitir o PDF mensal em Contas e comparar com o total em caixa + banco.</li>
+    <li>Fazer os acertos de caixa/banco/MBWay com dois administradores, se necessário.</li>
+  </ul>
+
+  <!-- ===================== PARTE IV ===================== -->
+  <div class="part" id="parte4">
+    <div class="kicker">Parte IV</div>
+    <h2>Transações</h2>
+    <p>Como tudo o que mexe dinheiro fica registado e como corrigir.</p>
+  </div>
+
+  <h2 id="t1">48. Numeração universal</h2>
+  <p>Todas as vendas, pagamentos, encomendas e despesas de fornecedores recebem um <strong>nº de transação único e sequencial</strong>. Na página <strong>Transações</strong> podes procurar por esse número e abrir o documento correspondente (venda ou recibo) com 2ª via imprimível.</p>
+
+  <h2 id="t2">49. Tipos de movimento</h2>
+  <table>
+    <thead><tr><th>Movimento</th><th>O que é</th><th>Onde aparece</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Venda</strong></td><td>Consumos do bar, merchandising, bilhetes, cotas, rifas em conta e pedidos de sócio aprovados.</td><td>Transações, ficha do cliente, dívidas</td></tr>
+      <tr><td><strong>Pagamento</strong></td><td>Cobrança em numerário/MBWay, com pontos, gratificação e troco.</td><td>Transações, ficha, recibos</td></tr>
+      <tr><td><strong>Encomenda de fornecedor</strong></td><td>Compra de mercadoria, em dívida até ser paga.</td><td>Fornecedores, Contas</td></tr>
+      <tr><td><strong>Despesa de fornecedor</strong></td><td>Conta da casa (F00) e despesas lançadas manualmente.</td><td>Fornecedores, Contas</td></tr>
+      <tr><td><strong>Retirada / depósito de caixa</strong></td><td>Movimentos entre gaveta e banco; não são receita nem despesa.</td><td>Caixa e Banco, Contas</td></tr>
+      <tr><td><strong>Acerto</strong></td><td>Reposição do saldo de referência de caixa, banco, MBWay ou conta de cliente/fornecedor.</td><td>Caixa e Banco, Audit Log</td></tr>
+      <tr><td><strong>Simulação</strong></td><td>Vendas de teste, sem stock nem pontos, até serem tornadas efetivas.</td><td>Transações ("Simulação")</td></tr>
+      <tr><td><strong>Pontos</strong></td><td>Entradas e saídas de pontos (consumos, talões, bónus, rifas, aniversário).</td><td>Extrato de pontos</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="t3">50. Correções, estornos e anulações</h2>
+  <ul>
+    <li><strong>Editar venda:</strong> funcionário só nas suas até 24h; tesoureiro/admin sem limite. O stock e a dívida são recalculados.</li>
+    <li><strong>Estornar pagamento:</strong> o autor até 5 minutos, depois só tesoureiro/admin.</li>
+    <li><strong>Anular talão de parceiro:</strong> retira pontos e presença; o talão não volta a creditar.</li>
+    <li><strong>Acerto de conta:</strong> põe o saldo a zero com registo no Audit Log e confirmação de dois administradores.</li>
+    <li><strong>Eliminar rifa:</strong> só admin; as vendas ficam registadas nas Transações.</li>
+  </ul>
+  <div class="warn">As correções nunca apagam o rasto: cada operação deixa registo com utilizador, data e valores antes/depois.</div>
 
   <footer>
-    ARD Nespereira · Bar · Portal do sócio<br/>
-    Manual gerado automaticamente — versão Nov 2026 · inclui regras de adesão e do sócio
+    ARD Nespereira · Bar · Manual completo (sócio, staff e administração)<br/>
+    Versão Dez 2026 · inclui adesão, regras do sócio, POS, caixa e banco, rifas, parceiros, arquivo e transações
   </footer>
 
   <script>
-    // Permitir Ctrl+P limpo
-    window.addEventListener('beforeprint',()=>document.title='Manual_Socio_ARD_Nespereira');
+    window.addEventListener('beforeprint', () => { document.title = 'Manual_Completo_ARD_Nespereira'; });
   </script>
 </body>
 </html>
