@@ -189,7 +189,8 @@ docker compose -f docker-compose.base44.yml up -d
 
 ## Rifas & Sorteios
 - Página `/rifas` (`nav-rifas`, staff) + cartão no POS (`RafflePosCard` em `/vender`) + `SocioRaffles` no portal do sócio.
-- `db.raffles`: `{name, prize, prize_image, total_numbers, price, points_price, draw_mode, status, numbers[], winner, video_data}`. `numbers` guarda `{number, client_id, client_name, member_number, temp_name, payment, sale_id, sold_at}`.
+- `db.raffles`: `{name, prize, prize_image, total_numbers, price, points_price, draw_mode, status, active, numbers[], winner, video_data}`.
+- **Pausar/reativar a venda**: `active` (true por omissão) — botão `raffle-toggle-<id>` em `/rifas` (admin/tesoureiro/presidente) chama `PUT /api/raffles/{id}` com `{active}`. Pausada: badge "Pausada", sem "Vender números", `POST /raffles/{id}/sell` e `POST /socio/raffles/{id}/buy` respondem 400, e a rifa desaparece do POS (`RafflePosCard`) e de `GET /socio/raffles`; "Reativar" volta a ligá-la. `numbers` guarda `{number, client_id, client_name, member_number, temp_name, payment, sale_id, sold_at}`.
 - Endpoints staff: `GET/POST /api/raffles`, `PUT/DELETE /api/raffles/{id}`, `POST /raffles/{id}/sell` (qualquer staff; `payment` `account`|`points`), `POST /raffles/{id}/draw`, `POST /raffles/{id}/video` e `GET /raffles/{id}/video` (staff ou sócio autenticado).
 - Sócio: `GET /api/socio/raffles` (abertas + 20 últimas sorteadas, nomes reduzidos) e `POST /api/socio/raffles/{id}/buy` (`account`|`points`). Os números são reservados com `update_one` condicional (`numbers.number $ne n`), pelo que não há duplicações; falha → 409.
 - Compra na conta cria uma venda `source: "raffle"` (aparece em Transações e na dívida); compra com pontos desconta `points` e regista em `points_history` (`source: "raffle"`).

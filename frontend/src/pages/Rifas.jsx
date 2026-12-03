@@ -67,6 +67,17 @@ export default function Rifas() {
     }
   };
 
+  const toggleActive = async (r) => {
+    const next = r.active === false;
+    try {
+      await api.put(`/raffles/${r.id}`, { active: next });
+      toast.success(next ? "Rifa reativada — já se vende números" : "Rifa pausada — venda de números desativada");
+      load();
+    } catch (e) {
+      toast.error(formatApiErrorDetail(e.response?.data?.detail));
+    }
+  };
+
   const remove = async (r) => {
     if (!window.confirm(`Apagar a rifa «${r.name}»?`)) return;
     try {
@@ -130,11 +141,13 @@ export default function Rifas() {
                       <div className="text-[12px] text-slate-400 truncate">{r.prize || "Prémio a anunciar"}</div>
                     </div>
                     <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${
-                      r.status === "open"
-                        ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
-                        : "bg-slate-800 text-slate-400 border-slate-700"
+                      r.status !== "open"
+                        ? "bg-slate-800 text-slate-400 border-slate-700"
+                        : r.active === false
+                          ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
+                          : "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
                     }`}>
-                      {r.status === "open" ? "Aberta" : "Sorteada"}
+                      {r.status !== "open" ? "Sorteada" : r.active === false ? "Pausada" : "Aberta"}
                     </span>
                   </div>
 
@@ -160,13 +173,27 @@ export default function Rifas() {
                   )}
 
                   <div className="mt-3 flex flex-wrap gap-2">
-                    {r.status === "open" && (
+                    {r.status === "open" && r.active !== false && (
                       <button
                         data-testid={`raffle-sell-${r.id}`}
                         onClick={() => setSelling(r)}
                         className="px-3 py-1.5 rounded-md bg-amber-500/15 text-amber-300 hover:bg-amber-500/25 text-xs font-bold"
                       >
                         Vender números
+                      </button>
+                    )}
+                    {r.status === "open" && canManage && (
+                      <button
+                        data-testid={`raffle-toggle-${r.id}`}
+                        onClick={() => toggleActive(r)}
+                        title={r.active === false ? "Voltar a vender números" : "Suspender a venda de números sem sortear"}
+                        className={`px-3 py-1.5 rounded-md text-xs font-bold ${
+                          r.active === false
+                            ? "bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
+                            : "bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
+                        }`}
+                      >
+                        {r.active === false ? "Reativar" : "Pausar"}
                       </button>
                     )}
                     {r.status === "open" && r.sold_count > 0 && (

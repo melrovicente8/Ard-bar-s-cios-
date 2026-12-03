@@ -9,7 +9,7 @@ export default function RafflePosCard({ client = null, refreshKey = 0 }) {
   const [selling, setSelling] = useState(null);
 
   const load = () => {
-    api.get("/raffles").then(({ data }) => setRaffles((data || []).filter((r) => r.status === "open"))).catch(() => setRaffles([]));
+    api.get("/raffles").then(({ data }) => setRaffles((data || []).filter((r) => r.status === "open" && r.active !== false))).catch(() => setRaffles([]));
   };
 
   useEffect(() => { load(); }, [refreshKey]);

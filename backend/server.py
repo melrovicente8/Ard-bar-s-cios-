@@ -11190,6 +11190,7 @@ class RaffleUpdateIn(BaseModel):
     prize_image: Optional[str] = None
     draw_mode: Optional[str] = None
     points_price: Optional[int] = None
+    active: Optional[bool] = None  # pausar/reativar a venda de números
 
 
 class RaffleBuyIn(BaseModel):
@@ -11245,6 +11246,7 @@ def _raffle_public(doc: dict, *, socio_id: Optional[str] = None, staff: bool = F
         "points_price": int(doc.get("points_price") or 0),
         "draw_mode": doc.get("draw_mode") or "manual",
         "status": doc.get("status") or "open",
+        "active": doc.get("active") is not False,
         "note": doc.get("note"),
         "numbers": public_numbers,
         "sold_count": sold,
@@ -11331,6 +11333,8 @@ async def _draw_raffle(raffle_id: str, by: str, automatic: bool = False) -> dict
 async def _raffle_purchase(raffle: dict, client_doc: dict, numbers: List[int], payment: str,
                            actor: str, temp_name: Optional[str] = None) -> dict:
     rid = raffle["id"]
+    if raffle.get("active") is False:
+        raise HTTPException(status_code=400, detail="Rifa pausada — a venda de números está desativada")
     numbers = sorted({int(n) for n in numbers})
     total_n = int(raffle.get("total_numbers") or 0)
     if not numbers:
@@ -11468,6 +11472,7 @@ async def create_raffle(body: RaffleIn, user: dict = Depends(require_role("admin
         "draw_mode": "auto" if (body.draw_mode or "").lower() == "auto" else "manual",
         "note": (body.note or "").strip()[:400] or None,
         "status": "open",
+        "active": True,
         "numbers": [],
         "winner": None,
         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -11499,6 +11504,12 @@ async def update_raffle(raffle_id: str, body: RaffleUpdateIn,
     res = await db.raffles.update_one({"id": raffle_id}, {"$set": update})
     if res.matched_count == 0:
         raise HTTPException(status_code=404, detail="Rifa não encontrada")
+    if "active" in update:
+        await _audit(
+            "raffle_active", user["email"], entity="raffle", entity_id=raffle_id,
+            summary=("Rifa reativada — venda de números ligada" if update["active"]
+                     else "Rifa pausada — venda de números desativada"),
+        )
     doc = await db.raffles.find_one({"id": raffle_id}, {"_id": 0, "video_data": 0})
     return _raffle_public(doc, staff=True)
 
@@ -11573,7 +11584,7 @@ async def get_raffle_video(raffle_id: str, request: Request):
 @api_router.get("/socio/raffles")
 async def socio_raffles(socio: dict = Depends(get_current_socio)):
     open_docs = await db.raffles.find(
-        {"status": "open"}, {"_id": 0, "video_data": 0}
+        {"status": "open", "active": {"$ne": False}}, {"_id": 0, "video_data": 0}
     ).sort("created_at", -1).to_list(50)
     drawn_docs = await db.raffles.find(
         {"status": "drawn"}, {"_id": 0, "video_data": 0}
