@@ -10538,8 +10538,12 @@ LAGARTO_STAFF_ACTION_PROMPT = (
     "O ranking dos produtos e das bebidas mais vendidos/consumidos está no bloco «PRODUTOS MAIS "
     "VENDIDOS» / «BEBIDAS MAIS VENDIDAS»: lista as posições, unidades e receita exatas. NUNCA digas "
     "que não tens o histórico de vendas nem mandes confirmar com a direção.\n"
-    "Quem tem mais presenças (quem vem mais vezes ao clube) está no bloco «PRESENÇAS»: responde com "
-    "esses nomes e número de dias — nunca digas que não tens essa informação.\n"
+    "Quem tem mais e menos presenças está nos blocos «PRESENÇAS» e «SÓCIOS COM MENOS PRESENÇAS»: "
+    "responde com esses nomes e número de dias — nunca digas que não tens essa informação.\n"
+    "Tens também o bloco «AUDITORIA» (últimas ações do Audit Log), «TRANSAÇÕES RECENTES» (vendas), "
+    "«PAGAMENTOS RECENTES» e «DEVOLUÇÕES / ESTORNOS»: usa-os para responder sobre histórico, quem "
+    "registou o quê e devoluções. NUNCA digas que não tens acesso ao Audit Log, às transações ou ao "
+    "histórico de vendas.\n"
     "Quando o utilizador pedir uma AÇÃO, responde APENAS com um objeto JSON válido, sem texto à volta:\n"
     '{"reply":"frase curta a confirmar o que vais fazer",'
     '"action":{"type":"order","client":"nº de sócio, nome ou id","items":[{"name":"nome do produto","quantity":2}],"note":"opcional"}}\n'
@@ -10708,9 +10712,84 @@ async def _lagarto_presence_ranking_lines() -> list:
         lines.append(
             f"{i}. {c.get('name') or '—'}" + (f" (nº {num})" if num else "") + f" · {len(days)} dia(s)"
         )
+    members = await db.clients.find(
+        {"member_number": {"$ne": None}, "is_temp": {"$ne": True}},
+        {"_id": 0, "id": 1, "name": 1, "member_number": 1},
+    ).to_list(3000)
+    fewest = sorted(
+        ((c, len(days_by_client.get(c["id"], ()))) for c in members),
+        key=lambda row: (row[1], row[0].get("name") or ""),
+    )[:5]
+    if fewest:
+        lines.append("SÓCIOS COM MENOS PRESENÇAS (dias no clube):")
+        for i, (c, days) in enumerate(fewest, 1):
+            num = c.get("member_number")
+            lines.append(
+                f"{i}. {c.get('name') or '—'}" + (f" (nº {num})" if num else "") + f" · {days} dia(s)"
+            )
     lines.append(
-        "PRESENÇAS: responde a perguntas sobre quem vem mais vezes ao clube com este ranking — "
-        "nunca digas que não tens essa informação."
+        "PRESENÇAS: responde a perguntas sobre quem vem mais ou menos vezes ao clube com estes dois "
+        "rankings — nunca digas que não tens essa informação."
+    )
+    return lines
+
+
+async def _lagarto_activity_lines() -> list:
+    """Auditoria, transações, pagamentos e devoluções recentes."""
+    lines: list = []
+    audit = await db.audit_log.find(
+        {}, {"_id": 0, "type": 1, "summary": 1, "by": 1, "at": 1}
+    ).sort("at", -1).to_list(15)
+    if audit:
+        lines.append("AUDITORIA (últimas 15 ações registadas):")
+        lines += [
+            f"- {str(a.get('at'))[:16].replace('T', ' ')} · {a.get('type')} · "
+            f"{a.get('summary') or '—'} · por {a.get('by') or '—'}"
+            for a in audit
+        ]
+    recent_sales = await db.sales.find(
+        {}, {"_id": 0, "tx_number": 1, "client_name": 1, "total": 1, "source": 1, "created_at": 1, "simulation": 1}
+    ).sort("created_at", -1).to_list(12)
+    if recent_sales:
+        total_sales = await db.sales.count_documents({})
+        lines.append(f"TRANSAÇÕES RECENTES (últimas vendas/consumos · {total_sales} vendas no total):")
+        lines += [
+            f"- #{s.get('tx_number') or '—'} · {s.get('client_name') or '—'} · "
+            f"{float(s.get('total') or 0):.2f} € · {s.get('source') or '—'}"
+            + (" · SIMULAÇÃO" if s.get("simulation") else "")
+            for s in recent_sales
+        ]
+    recent_payments = await db.payments.find(
+        {}, {"_id": 0, "tx_number": 1, "client_name": 1, "amount": 1, "source": 1, "created_at": 1}
+    ).sort("created_at", -1).to_list(8)
+    if recent_payments:
+        total_payments = await db.payments.count_documents({})
+        lines.append(f"PAGAMENTOS RECENTES (últimos · {total_payments} pagamentos no total):")
+        lines += [
+            f"- #{p.get('tx_number') or '—'} · {p.get('client_name') or '—'} · "
+            f"{float(p.get('amount') or 0):.2f} € · {p.get('source') or '—'}"
+            for p in recent_payments
+        ]
+    refunds = await db.cash_withdrawals.find(
+        {"kind": "credit_refund"},
+        {"_id": 0, "tx_number": 1, "client_name": 1, "amount": 1, "note": 1, "created_at": 1},
+    ).sort("created_at", -1).to_list(5)
+    if refunds:
+        refund_count = await db.cash_withdrawals.count_documents({"kind": "credit_refund"})
+        refund_total = 0.0
+        async for r in db.cash_withdrawals.find({"kind": "credit_refund"}, {"amount": 1}):
+            refund_total += float(r.get("amount") or 0)
+        lines.append(
+            f"DEVOLUÇÕES / ESTORNOS (últimos · {refund_count} no total, {refund_total:.2f} €):"
+        )
+        lines += [
+            f"- #{r.get('tx_number') or '—'} · {r.get('client_name') or '—'} · "
+            f"{float(r.get('amount') or 0):.2f} € · {r.get('note') or '—'}"
+            for r in refunds
+        ]
+    lines.append(
+        "AUDITORIA/TRANSAÇÕES: tens aqui as ações do Audit Log, as vendas e pagamentos mais recentes e as "
+        "devoluções. Responde com estes dados — nunca digas que não tens acesso ao histórico."
     )
     return lines
 
@@ -10894,6 +10973,7 @@ async def _lagarto_staff_context(user: Optional[dict] = None) -> str:
             for c in consumers
         ]
     lines += await _lagarto_presence_ranking_lines()
+    lines += await _lagarto_activity_lines()
     suppliers = await db.suppliers.find(
         {"balance": {"$gt": 0}}, {"_id": 0, "name": 1, "balance": 1}
     ).sort("balance", -1).to_list(10)
