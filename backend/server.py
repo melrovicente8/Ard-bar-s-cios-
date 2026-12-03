@@ -10514,7 +10514,12 @@ from types import SimpleNamespace
 LAGARTO_STAFF_ACTION_PROMPT = (
     "\n\n--- MODO BALCÃO (staff) ---\n"
     "Além de responder a perguntas, ajudas o staff a lançar pedidos e a tratar do bar. Tens abaixo "
-    "um retrato atual do POS (produtos, stock, dívidas, fornecedores). Usa SÓ esses dados.\n"
+    "um retrato atual do POS (produtos e stock, vendas de hoje/7/30 dias, saldos de caixa e banco, "
+    "pendentes do balcão, mesas abertas, fichas temporárias, rifas, dívidas e fornecedores). Usa SÓ "
+    "esses dados.\n"
+    "Os valores de caixa, banco, vendas e stock do bloco «ESTADO ATUAL DO POS» são reais e lidos "
+    "agora da base de dados: podes dizê-los com exatidão. NUNCA digas que não tens acesso a esses "
+    "valores nem mandes o utilizador consultar outro ecrã para os obter — responde tu com o número.\n"
     "Quando o utilizador pedir uma AÇÃO, responde APENAS com um objeto JSON válido, sem texto à volta:\n"
     '{"reply":"frase curta a confirmar o que vais fazer",'
     '"action":{"type":"order","client":"nº de sócio, nome ou id","items":[{"name":"nome do produto","quantity":2}],"note":"opcional"}}\n'
@@ -10605,15 +10610,106 @@ async def _lagarto_resolve_client(value: str) -> Optional[dict]:
     return partial[0] if partial else None
 
 
-async def _lagarto_staff_context() -> str:
+async def _lagarto_staff_context(user: Optional[dict] = None) -> str:
+    """Retrato completo do POS para o Lagarto Amarelo: produtos e stock, vendas,
+    caixa e banco, pendentes do balcão, mesas abertas, fichas temporárias e dívidas."""
+    role = (user or {}).get("role") or "funcionario"
+    can_see_bank = role in ("admin", "tesoureiro", "presidente")
     products = await db.products.find({}, {"_id": 0, "id": 1, "name": 1, "price": 1, "quantity": 1, "category": 1}).to_list(500)
-    lines = ["\n--- ESTADO ATUAL DO POS (dados reais) ---", "PRODUTOS (nome · preço · stock):"]
+    lines = ["\n--- ESTADO ATUAL DO POS (dados reais, lidos agora da base de dados) ---", "PRODUTOS (nome · preço · stock):"]
     lines += [
         f"- {p.get('name')} · {float(p.get('price') or 0):.2f} € · stock {int(p.get('quantity') or 0)}"
         for p in products[:80]
     ]
+    # Vendas de hoje / 7 dias / 30 dias
+    now_utc = datetime.now(timezone.utc)
+    today_iso = now_utc.replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+    week_iso = (now_utc - timedelta(days=7)).isoformat()
+    month_iso = (now_utc - timedelta(days=30)).isoformat()
+    today_sales = await db.sales.find({"created_at": {"$gte": today_iso}}, {"_id": 0}).to_list(5000)
+    week_sales = await db.sales.find({"created_at": {"$gte": week_iso}}, {"_id": 0, "total": 1}).to_list(20000)
+    month_sales = await db.sales.find({"created_at": {"$gte": month_iso}}, {"_id": 0, "total": 1}).to_list(50000)
+    today_total = round(sum(float(s.get("total") or 0) for s in today_sales), 2)
+    lines.append("VENDAS:")
+    lines.append(f"- Hoje: {today_total:.2f} € em {len(today_sales)} venda(s)")
+    lines.append(
+        f"- Últimos 7 dias: {round(sum(float(s.get('total') or 0) for s in week_sales), 2):.2f} € · "
+        f"últimos 30 dias: {round(sum(float(s.get('total') or 0) for s in month_sales), 2):.2f} €"
+    )
+    recent_sales = sorted(today_sales, key=lambda s: s.get("created_at") or "", reverse=True)[:6]
+    if recent_sales:
+        lines.append("ÚLTIMAS VENDAS DE HOJE (nº · cliente · valor):")
+        lines += [
+            f"- #{s.get('tx_number') or '—'} · {s.get('client_name') or '—'} · {float(s.get('total') or 0):.2f} €"
+            for s in recent_sales
+        ]
+    # Caixa e banco (valores reais da app)
+    balances = await _account_balances()
+    bar = await db.club_state.find_one({"_id": "bar"}, {"_id": 0}) or {}
+    lines.append("CAIXA E BANCO (saldos reais da app — podes dizer estes valores):")
+    lines.append(f"- Caixa (numerário na gaveta): {float(balances['cash_balance']):.2f} €")
+    if can_see_bank:
+        lines.append(f"- Banco · MBWay recebido: {float(balances['mbway_balance']):.2f} €")
+        lines.append(f"- Banco · depósitos e movimentos: {float(balances['bank_deposits_balance']):.2f} €")
+        lines.append(f"- Banco (total): {float(balances['bank_balance']):.2f} €")
+        lines.append(f"- Total em caixa + banco: {float(balances['total_balance']):.2f} €")
+    else:
+        lines.append("- Banco: estes valores são reservados à direção/tesouraria; diz isso se te perguntarem.")
+    lines.append(f"- Bar está {'ABERTO' if bar.get('open') else 'FECHADO'}.")
+    if bar.get("open") and bar.get("opening_cash_declared") is not None:
+        lines.append(
+            f"- Abertura de caixa: declarado {float(bar.get('opening_cash_declared')):.2f} € · "
+            f"esperado {float(bar.get('opening_cash_expected') or 0):.2f} € · "
+            f"diferença {float(bar.get('opening_difference') or 0):+.2f} €"
+        )
+    # Pendentes do balcão
+    mbway_pending = await db.mbway_payments.find({"status": "pending"}, {"_id": 0, "amount": 1}).to_list(500)
+    lines.append("PENDENTES NO BALCÃO:")
+    lines.append(
+        f"- MBWay por confirmar: {len(mbway_pending)} · "
+        f"{round(sum(float(m.get('amount') or 0) for m in mbway_pending), 2):.2f} €"
+    )
+    lines.append(
+        f"- Pedidos de consumo pendentes: {await db.consumption_requests.count_documents({'status': 'pending'})} · "
+        f"Adesões pendentes: {await db.membership_applications.count_documents({'status': 'pending'})} · "
+        f"Talões de parceiro por validar: {await db.partner_tickets.count_documents({'status': 'pending'})}"
+    )
+    if can_see_bank:
+        alerts = await db.cash_alerts.count_documents({"acknowledged": {"$ne": True}})
+        if alerts:
+            lines.append(f"- Alertas de diferença de caixa por ver: {alerts}")
+    # Mesas abertas (Rodada Mista)
+    tables = await db.group_tables.find({"status": "open"}, {"_id": 0}).to_list(50)
+    if tables:
+        lines.append("MESAS ABERTAS (Rodada Mista):")
+        for t in tables[:10]:
+            _, open_total = _split_remaining(t)
+            names = ", ".join(m.get("name") or "?" for m in (t.get("members") or [])[:6])
+            lines.append(f"- {t.get('label') or 'Mesa'} · {names} · em aberto {open_total:.2f} €")
+    # Fichas temporárias (Não Cliente)
+    temps = await db.clients.find(
+        {"is_temp": True, "archived": {"$ne": True}}, {"_id": 0, "name": 1, "temp_slot": 1, "balance": 1}
+    ).to_list(10)
+    if temps:
+        lines.append("FICHAS TEMPORÁRIAS (Não Cliente):")
+        lines += [
+            f"- {c.get('name') or '—'} (vaga {c.get('temp_slot') or '—'}) · dívida {float(c.get('balance') or 0):.2f} €"
+            for c in temps
+        ]
+    # Rifas à venda
+    raffles = await db.raffles.find(
+        {"status": "open", "active": {"$ne": False}},
+        {"_id": 0, "name": 1, "price": 1, "total_numbers": 1, "numbers": 1},
+    ).to_list(20)
+    if raffles:
+        lines.append("RIFAS À VENDA:")
+        lines += [
+            f"- {r.get('name')} · {float(r.get('price') or 0):.2f} €/nº · "
+            f"{len(r.get('numbers') or [])}/{int(r.get('total_numbers') or 0)} vendidos"
+            for r in raffles[:10]
+        ]
     debtors = await db.clients.find(
-        {"balance": {"$gt": 0}}, {"_id": 0, "name": 1, "member_number": 1, "balance": 1}
+        {"balance": {"$gte": 0.01}}, {"_id": 0, "name": 1, "member_number": 1, "balance": 1}
     ).sort("balance", -1).to_list(15)
     if debtors:
         lines.append("DÍVIDAS EM ABERTO (maiores):")
@@ -10896,7 +10992,7 @@ async def socio_ai_assistant(body: AssistantChatIn, socio: dict = Depends(get_cu
 
 @api_router.post("/ai-assistant")
 async def staff_ai_assistant(body: AssistantChatIn, user: dict = Depends(get_current_user)):
-    context = await _lagarto_staff_context()
+    context = await _lagarto_staff_context(user)
     raw = await _lagarto_answer(body.message, body.history,
                                 extra_prompt=context + LAGARTO_STAFF_ACTION_PROMPT)
     parsed = _lagarto_parse_action(raw)
