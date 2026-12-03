@@ -10538,6 +10538,8 @@ LAGARTO_STAFF_ACTION_PROMPT = (
     "O ranking dos produtos e das bebidas mais vendidos/consumidos está no bloco «PRODUTOS MAIS "
     "VENDIDOS» / «BEBIDAS MAIS VENDIDAS»: lista as posições, unidades e receita exatas. NUNCA digas "
     "que não tens o histórico de vendas nem mandes confirmar com a direção.\n"
+    "Quem tem mais presenças (quem vem mais vezes ao clube) está no bloco «PRESENÇAS»: responde com "
+    "esses nomes e número de dias — nunca digas que não tens essa informação.\n"
     "Quando o utilizador pedir uma AÇÃO, responde APENAS com um objeto JSON válido, sem texto à volta:\n"
     '{"reply":"frase curta a confirmar o que vais fazer",'
     '"action":{"type":"order","client":"nº de sócio, nome ou id","items":[{"name":"nome do produto","quantity":2}],"note":"opcional"}}\n'
@@ -10678,6 +10680,37 @@ async def _lagarto_sales_ranking_lines(products: list) -> list:
     lines.append(
         "RANKING: responde a perguntas sobre os produtos ou bebidas mais vendidos/consumidos com estes "
         "números exatos — nunca digas que não tens o histórico de vendas nem mandes consultar outro ecrã."
+    )
+    return lines
+
+
+async def _lagarto_presence_ranking_lines() -> list:
+    """Quem tem mais presenças (dias distintos com presença registada)."""
+    days_by_client: dict = {}
+    async for p in db.presences.find({}, {"client_id": 1, "date": 1}):
+        cid, day = p.get("client_id"), p.get("date")
+        if cid and day:
+            days_by_client.setdefault(cid, set()).add(day)
+    if not days_by_client:
+        return []
+    ranked = sorted(days_by_client.items(), key=lambda kv: -len(kv[1]))[:5]
+    ids = [cid for cid, _ in ranked]
+    clients = {
+        c["id"]: c
+        for c in await db.clients.find(
+            {"id": {"$in": ids}}, {"_id": 0, "id": 1, "name": 1, "member_number": 1}
+        ).to_list(len(ids))
+    }
+    lines = ["PRESENÇAS (sócios com mais dias de presença no clube):"]
+    for i, (cid, days) in enumerate(ranked, 1):
+        c = clients.get(cid) or {}
+        num = c.get("member_number")
+        lines.append(
+            f"{i}. {c.get('name') or '—'}" + (f" (nº {num})" if num else "") + f" · {len(days)} dia(s)"
+        )
+    lines.append(
+        "PRESENÇAS: responde a perguntas sobre quem vem mais vezes ao clube com este ranking — "
+        "nunca digas que não tens essa informação."
     )
     return lines
 
@@ -10860,6 +10893,7 @@ async def _lagarto_staff_context(user: Optional[dict] = None) -> str:
             + f" · {float(c.get('total_spent') or 0):.2f} €"
             for c in consumers
         ]
+    lines += await _lagarto_presence_ranking_lines()
     suppliers = await db.suppliers.find(
         {"balance": {"$gt": 0}}, {"_id": 0, "name": 1, "balance": 1}
     ).sort("balance", -1).to_list(10)
