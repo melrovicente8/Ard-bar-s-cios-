@@ -135,8 +135,9 @@ STAFF · BAR
   por vendas aleatórias marcadas "Simulação (teste)", sem stock, pontos ou presenças. "Tornar
   efetiva" converte em consumos reais (abate stock, dá pontos, marca presença); "Limpar
   simulações" remove-as e devolve os saldos.
-- Lagarto: pode preparar encomendas (pedido de consumo), abates de produto e produtos novos; as
-  ações ficam pendentes e só executam quando o staff confirma.
+- Lagarto: pode preparar encomendas (pedido de consumo), abates de produto, alterações de preço de
+  produtos existentes (só direção/tesouraria) e produtos novos; as ações ficam pendentes e só
+  executam quando o staff confirma.
 
 ADMINISTRAÇÃO
 - Contas: filtro por período com atalhos (incluindo Trimestre), PDF mensal e trimestral; o

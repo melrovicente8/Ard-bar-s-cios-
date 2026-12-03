@@ -10537,7 +10537,12 @@ LAGARTO_STAFF_ACTION_PROMPT = (
     "Tipos de ação:\n"
     '- "order": vender/registar consumos a um sócio/cliente. Identifica sempre o cliente.\n'
     '- "writeoff": baixa de stock. {"type":"writeoff","product":"nome","quantity":1,"reason":"perda|danificado|validade|outro","note":"descrição"}\n'
-    '- "product": criar produto novo. {"type":"product","name":"...","price":1.5,"quantity":24,"category":"Bebida"}\n'
+    '- "price": alterar o preço de venda de um produto que JÁ existe. {"type":"price","product":"nome exato","price":2.5}\n'
+    '- "product": criar produto novo (só se o produto ainda não existir). {"type":"product","name":"...","price":1.5,"quantity":24,"category":"Bebida"}\n'
+    "Mudar o preço, o custo ou a margem de um produto da lista é SEMPRE a ação \"price\" com o nome "
+    "exato que está no bloco «ESTADO ATUAL DO POS» — NUNCA uses \"product\" para um produto que já "
+    "existe, porque isso duplicaria o artigo no POS. Usa \"product\" apenas para artigos que não estão "
+    "na lista.\n"
     "Se faltar um dado essencial (cliente, produto ou quantidade), NÃO inventes: responde em texto "
     "normal a pedir esse dado. Para perguntas (dívidas, saldos, consumos, stock, fornecedores, POS), "
     "responde em texto normal, curto e com valores exatos.\n"
@@ -10825,10 +10830,33 @@ async def _lagarto_prepare_action(action: dict, user: dict) -> dict:
         payload = {"product_id": prod["id"], "product_name": prod["name"], "quantity": qty,
                    "reason": reason, "note": str(action.get("note") or "Baixa pedida via Lagarto")[:400]}
         summary = f"Baixa de stock: {qty}× {prod['name']} · {reason}"
+    elif kind == "price":
+        if (user.get("role") or "") not in ("admin", "tesoureiro", "presidente"):
+            raise HTTPException(status_code=403, detail="Só a direção/tesouraria pode alterar preços")
+        prod = _lagarto_resolve_product(action.get("product"), products)
+        if not prod:
+            raise HTTPException(status_code=400, detail=f"Não encontrei o produto «{action.get('product')}»")
+        try:
+            new_price = round(float(str(action.get("price")).replace(",", ".")), 2)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="Preço inválido")
+        if new_price <= 0:
+            raise HTTPException(status_code=400, detail="Preço inválido")
+        old_price = float(prod.get("price") or 0)
+        payload = {"product_id": prod["id"], "product_name": prod["name"],
+                   "old_price": old_price, "price": new_price}
+        summary = f"Alterar preço de {prod['name']}: {old_price:.2f} € → {new_price:.2f} €"
     elif kind == "product":
         name = str(action.get("name") or "").strip()
         if not name:
             raise HTTPException(status_code=400, detail="Falta o nome do produto")
+        existing = _lagarto_resolve_product(name, products)
+        if existing and _lagarto_norm(existing.get("name")) == _lagarto_norm(name):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Já existe «{existing.get('name')}» a {float(existing.get('price') or 0):.2f} € "
+                       f"— para mudar o preço pede a alteração de preço, não um produto novo.",
+            )
         payload = {
             "name": name[:120],
             "price": round(float(action.get("price") or 0), 2),
@@ -10917,6 +10945,17 @@ async def confirm_lagarto_action(action_id: str, user: dict = Depends(get_curren
             "source": "lagarto",
         })
         result.update({"tx_number": tx_no})
+    elif action["type"] == "price":
+        prod = await db.products.find_one({"id": payload["product_id"]}, {"_id": 0})
+        if not prod:
+            raise HTTPException(status_code=404, detail="Produto não encontrado")
+        old_price = float(prod.get("price") or 0)
+        new_price = round(float(payload["price"]), 2)
+        await db.products.update_one({"id": prod["id"]}, {"$set": {"price": new_price}})
+        await _audit("lagarto_price_change", user["email"], entity="product", entity_id=prod["id"],
+                     before={"price": old_price}, after={"price": new_price},
+                     summary=f"Lagarto: preço de {prod['name']} {old_price:.2f} € → {new_price:.2f} €")
+        result.update({"product_id": prod["id"], "old_price": old_price, "price": new_price})
     elif action["type"] == "product":
         pid = str(uuid.uuid4())
         await db.products.insert_one({

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import api, { formatApiErrorDetail } from "../lib/api";
-import { X, PaperPlaneTilt, Sparkle, Check, Trash, ArrowRight, Receipt, Package } from "@phosphor-icons/react";
+import { X, PaperPlaneTilt, Sparkle, Check, Trash, ArrowRight, Receipt, Package, Tag } from "@phosphor-icons/react";
 
 /**
  * Lagarto Amarelo — assistente de IA da ARDN (Gemini no backend).
@@ -28,6 +28,7 @@ const SUGGESTIONS = {
 const ACTION_LABEL = {
   order: { icon: Receipt, label: "Pedido de consumo" },
   writeoff: { icon: Trash, label: "Baixa de stock" },
+  price: { icon: Tag, label: "Alteração de preço" },
   product: { icon: Package, label: "Produto novo" },
 };
 
@@ -92,7 +93,11 @@ export default function LagartoAmarelo({ scope = "staff" }) {
                 content:
                   m.content +
                   (decision === "confirm"
-                    ? "\n\n✅ Confirmado — o pedido entrou na fila do balcão."
+                    ? m.action.type === "price"
+                      ? "\n\n✅ Confirmado — preço atualizado."
+                      : m.action.type === "product"
+                        ? "\n\n✅ Confirmado — produto criado."
+                        : "\n\n✅ Confirmado — o pedido entrou na fila do balcão."
                     : "\n\n🗑️ Cancelado. Não foi registado nada."),
               }
             : m
