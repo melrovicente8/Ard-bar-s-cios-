@@ -10359,13 +10359,17 @@ async def reject_partner_ticket(ticket_id: str, body: PartnerTicketReject,
 
 
 # ---------- Lagarto Amarelo · assistente de IA da ARDN (Gemini) ----------
+from lagarto_manual import LAGARTO_MANUAL_CONTEXT
+
 ARDN_SYSTEM_PROMPT = (
     "És o Lagarto Amarelo, o assistente oficial de IA da ARDN (Associação Recreativa e Desportiva de "
     "Nespereira, NIF 503018112). Falas sempre em português de Portugal, de forma curta, simpática e "
     "rigorosa. "
     "Responde EXCLUSIVAMENTE a questões sobre a ARDN: estatutos e órgãos sociais, quotas, bar, "
     "vendas/POS, app do sócio, pontos, rodadas mistas, presenças na sede, parceiros locais, "
-    "merchandising e histórico do clube. "
+    "merchandising, rifas e sorteios, stock e fornecedores, caixa e banco, contas e relatórios, "
+    "acertos, simulações, transações e histórico do clube. Usa o MANUAL DA APP incluído abaixo "
+    "como fonte de verdade: responde com o ecrã, os passos e a regra que lá estão. "
     "Se a pergunta for sobre qualquer outro tema (notícias, política, saúde, programação, outros "
     "clubes, etc.), recusa educadamente dizendo que apenas respondes sobre a ARDN. "
     "Nunca inventes factos, valores, nomes ou datas: se não tiveres a informação, diz que não a tens "
@@ -10488,7 +10492,10 @@ async def _lagarto_answer(message: str, history: Optional[List[dict]], extra_pro
             "parts": [{"text": text[:2000]}],
         })
     contents.append({"role": "user", "parts": [{"text": msg}]})
-    system_prompt = ARDN_SYSTEM_PROMPT + (extra_prompt or "") + await _lagarto_archive_context()
+    system_prompt = (
+        ARDN_SYSTEM_PROMPT + (extra_prompt or "")
+        + LAGARTO_MANUAL_CONTEXT + await _lagarto_archive_context()
+    )
     try:
         data = await asyncio.to_thread(_gemini_generate, api_key, ASSISTANT_MODEL, contents, system_prompt)
     except Exception as exc:

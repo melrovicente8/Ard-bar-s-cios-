@@ -201,6 +201,7 @@ docker compose -f docker-compose.base44.yml up -d
 - Vídeo: o ecrã `RaffleDraw` anima uma tômbola em `<canvas>`, grava com `MediaRecorder` (webm) e envia em base64 para `video_data` (máx. 10 MB); os sócios veem em `GET /raffles/{id}/video`.
 
 ## Lagarto Faz a Ponte
+- **O Lagarto responde a tudo o que está no manual**: `backend/lagarto_manual.py` (`LAGARTO_MANUAL_CONTEXT`) injeta o manual da app (sócio, staff, administração e transações) no system prompt de `_lagarto_answer`, para staff e sócio. Ao alterar um fluxo, atualizar `frontend/public/manual.html` **e** `lagarto_manual.py`.
 - `POST /api/ai-assistant` (staff) e `POST /api/socio/ai-assistant` recebem contexto real (produtos/stock, dívidas, consumos, fornecedores) e o modelo pode devolver `{reply, action}` em JSON.
 - Ações staff (`db.lagarto_actions`): `order` (cliente + produtos), `writeoff` (produto/quantidade/motivo) e `product` (produto novo). Ficam `pending` e só executam em `POST /api/lagarto/actions/{id}/confirm` (ou `reject`). Um pedido confirmado cria `consumption_requests` com `source: "lagarto"`, `requested_by_name` e nota "via Lagarto, a pedido de …", entrando na fila de `/pedidos`.
 - Ações do sócio: pedidos de consumo são criados diretamente em `consumption_requests` (`source: "lagarto"`), pendentes de aprovação do staff.
