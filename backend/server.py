@@ -10928,6 +10928,25 @@ async def _lagarto_monthly_balance_lines(include_bank: bool = True) -> list:
     return lines
 
 
+async def _lagarto_partner_lines() -> list:
+    """Parceiros locais configurados (ativos e inativos) — lista real de /parceiros."""
+    partners = await db.partners.find({}, {"_id": 0}).sort("name", 1).to_list(100)
+    if not partners:
+        return ["PARCEIROS LOCAIS: não há parceiros configurados em Parceiros locais."]
+    active = [p for p in partners if p.get("active")]
+    lines = [f"PARCEIROS LOCAIS (configurados em Parceiros locais · {len(active)} ativo(s) de {len(partners)}):"]
+    for p in partners:
+        lines.append(
+            f"- {p.get('emoji') or '🤝'} {p.get('name')} · {'ATIVO' if p.get('active') else 'inativo'} · "
+            f"{float(p.get('points_per_5eur') or 0):g} ponto(s) por cada 5 €"
+        )
+    lines.append(
+        "PARCEIROS: esta é a lista real dos parceiros configurados — diz os nomes quando perguntarem "
+        "quais são os parceiros ativos. Nunca respondas que não tens a lista nominal."
+    )
+    return lines
+
+
 async def _lagarto_staff_context(user: Optional[dict] = None) -> str:
     """Retrato completo do POS para o Lagarto Amarelo: produtos e stock, vendas,
     caixa e banco, pendentes do balcão, mesas abertas, fichas temporárias e dívidas."""
@@ -11109,6 +11128,7 @@ async def _lagarto_staff_context(user: Optional[dict] = None) -> str:
         ]
     lines += await _lagarto_presence_ranking_lines()
     lines += await _lagarto_activity_lines()
+    lines += await _lagarto_partner_lines()
     suppliers = await db.suppliers.find(
         {"balance": {"$gt": 0}}, {"_id": 0, "name": 1, "balance": 1}
     ).sort("balance", -1).to_list(10)

@@ -141,7 +141,8 @@ STAFF · BAR
   bebidas mais vendidos (unidades e receita), com quem tem mais e menos presenças (dias no
   clube) e com o Audit Log, as transações, os pagamentos e as devoluções recentes. Tem também
   o saldo de caixa (e, para a direção/tesouraria, o de banco) no fim de cada um dos últimos
-  meses — responde a perguntas como "saldos de caixa em outubro, novembro e dezembro".
+  meses — responde a perguntas como "saldos de caixa em outubro, novembro e dezembro" — e a lista
+  dos parceiros locais configurados (ativos e inativos, com os pontos por cada 5 €).
 
 ADMINISTRAÇÃO
 - Contas: filtro por período com atalhos (incluindo Trimestre), PDF mensal e trimestral; o
