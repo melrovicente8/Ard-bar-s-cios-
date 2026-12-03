@@ -10525,8 +10525,12 @@ LAGARTO_STAFF_ACTION_PROMPT = (
     "\n\n--- MODO BALCÃO (staff) ---\n"
     "Além de responder a perguntas, ajudas o staff a lançar pedidos e a tratar do bar. Tens abaixo "
     "um retrato atual do POS (produtos e stock, preços de custo e margens, vendas de hoje/7/30 dias, "
-    "saldos de caixa e banco, pendentes do balcão, mesas abertas, fichas temporárias, rifas, dívidas e "
-    "fornecedores). Usa SÓ esses dados.\n"
+    "saldos de caixa e banco, pendentes do balcão, pagamentos MBWay por sócio, mesas abertas, fichas "
+    "temporárias, rifas, dívidas e fornecedores). Usa SÓ esses dados.\n"
+    "Quem paga mais vezes por MBWay, quem mais gasta e quem deve mais estão nos blocos «PAGAMENTOS "
+    "MBWAY POR SÓCIO», «MAIORES CONSUMOS» e «DÍVIDAS EM ABERTO»: responde com esses nomes e números. "
+    "NUNCA digas que não tens informação sobre quem paga por MBWay nem mandes o utilizador consultar "
+    "outro ecrã.\n"
     "Os valores de caixa, banco, vendas, stock, custos e margens do bloco «ESTADO ATUAL DO POS» são "
     "reais e lidos agora da base de dados: podes dizê-los com exatidão e calcular a margem de qualquer "
     "produto. NUNCA digas que não tens acesso a esses valores nem que não consegues confirmar uma "
@@ -10712,6 +10716,42 @@ async def _lagarto_staff_context(user: Optional[dict] = None) -> str:
         f"Adesões pendentes: {await db.membership_applications.count_documents({'status': 'pending'})} · "
         f"Talões de parceiro por validar: {await db.partner_tickets.count_documents({'status': 'pending'})}"
     )
+    # Pagamentos MBWay por sócio (quem paga mais vezes por MBWay)
+    mbway_paid = await db.mbway_payments.find(
+        {"status": {"$ne": "rejected"}, "pay_at_counter": {"$ne": True}},
+        {"_id": 0, "client_id": 1, "client_name": 1, "amount": 1, "kind": 1, "created_at": 1},
+    ).to_list(5000)
+    if mbway_paid:
+        per_client: dict = {}
+        for m in mbway_paid:
+            key = m.get("client_id") or m.get("client_name") or "—"
+            row = per_client.setdefault(key, {"name": m.get("client_name") or "—", "count": 0,
+                                              "total": 0.0, "quotas": 0, "last": ""})
+            row["count"] += 1
+            row["total"] += float(m.get("amount") or 0)
+            if m.get("kind") == "quota":
+                row["quotas"] += 1
+            if (m.get("created_at") or "") > row["last"]:
+                row["last"] = m.get("created_at") or ""
+        ids = [k for k in per_client if k != "—"]
+        numbers = {
+            c["id"]: c.get("member_number")
+            for c in await db.clients.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "member_number": 1}).to_list(2000)
+        }
+        ranked = sorted(per_client.items(), key=lambda kv: (-kv[1]["count"], -kv[1]["total"]))
+        lines.append("PAGAMENTOS MBWAY POR SÓCIO (nº de pagamentos por MBWay · total · último):")
+        for cid, row in ranked[:10]:
+            num = numbers.get(cid)
+            lines.append(
+                f"- {row['name']}" + (f" (nº {num})" if num else "")
+                + f" · {row['count']} pagamento(s)" + (f", {row['quotas']} de cotas" if row["quotas"] else "")
+                + f" · {row['total']:.2f} € · último {str(row['last'])[:10]}"
+            )
+        top = ranked[0][1]
+        lines.append(
+            f"QUEM PAGA MAIS VEZES POR MBWAY: {top['name']} com {top['count']} pagamento(s) por MBWay "
+            f"({top['total']:.2f} €). Responde com estes dados quando te perguntarem."
+        )
     if can_see_bank:
         alerts = await db.cash_alerts.count_documents({"acknowledged": {"$ne": True}})
         if alerts:
