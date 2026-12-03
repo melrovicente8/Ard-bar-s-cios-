@@ -9,6 +9,7 @@ import RodadaMista from "../components/RodadaMista";
 import RodadaMistaCard from "../components/RodadaMistaCard";
 import RafflePosCard from "../components/RafflePosCard";
 import Bilhetes from "./Bilhetes";
+import Rifas from "./Rifas";
 import {
   Plus,
   Minus,
@@ -27,10 +28,11 @@ export default function Vender() {
   const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const presetClientId = searchParams.get("cliente");
-  const tab = searchParams.get("tab") === "bilhetes" ? "bilhetes" : "loja";
+  const tabParam = searchParams.get("tab");
+  const tab = ["bilhetes", "rifas"].includes(tabParam) ? tabParam : "loja";
   const setTab = (v) => {
     const next = new URLSearchParams(searchParams);
-    if (v === "bilhetes") next.set("tab", "bilhetes");
+    if (v !== "loja") next.set("tab", v);
     else next.delete("tab");
     setSearchParams(next, { replace: true });
   };
@@ -211,6 +213,7 @@ export default function Vender() {
         {[
           { v: "loja", label: "Loja Bar" },
           { v: "bilhetes", label: "Bilhetes e Merchandising" },
+          { v: "rifas", label: "Rifas & Sorteios" },
         ].map((opt) => (
           <button
             key={opt.v}
@@ -230,6 +233,8 @@ export default function Vender() {
 
       {tab === "bilhetes" ? (
         <Bilhetes embedded />
+      ) : tab === "rifas" ? (
+        <Rifas embedded />
       ) : (
         <>
 

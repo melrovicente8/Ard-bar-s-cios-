@@ -10,7 +10,6 @@ import {
   Bank,
   Vault,
   ListDashes,
-  Ticket,
 } from "@phosphor-icons/react";
 
 export const STAFF_ROLES = ["admin", "tesoureiro", "presidente"];
@@ -23,11 +22,7 @@ export const navGroups = [
       { to: "/dividas", label: "Dívidas em aberto", icon: Wallet, testid: "nav-dividas", roles: [...STAFF_ROLES, "funcionario"] },
       {
         to: "/vender", label: "Vender", icon: Storefront, testid: "nav-sell",
-        also: ["/bilhetes"], roles: [...STAFF_ROLES, "funcionario"],
-      },
-      {
-        to: "/rifas", label: "Rifas & Sorteios", icon: Ticket, testid: "nav-rifas",
-        roles: [...STAFF_ROLES, "funcionario"],
+        also: ["/bilhetes", "/rifas"], roles: [...STAFF_ROLES, "funcionario"],
       },
     ],
   },

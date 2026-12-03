@@ -17,7 +17,7 @@ const EMPTY = {
   note: "",
 };
 
-export default function Rifas() {
+export default function Rifas({ embedded = false }) {
   const { user } = useAuth();
   const canManage = ["admin", "tesoureiro", "presidente"].includes(user?.role);
   const [raffles, setRaffles] = useState([]);
@@ -117,22 +117,24 @@ export default function Rifas() {
   };
 
   return (
-    <div className="p-6 md:p-8 animate-in" data-testid="rifas-page">
+    <div className={embedded ? "animate-in" : "p-6 md:p-8 animate-in"} data-testid="rifas-page">
       <div className="flex items-start justify-between gap-3 flex-wrap mb-6">
-        <div>
-          <div className="text-xs font-bold uppercase tracking-[0.25em] text-slate-500">Sorteios instantâneos</div>
-          <h1 className="font-outfit text-3xl sm:text-4xl font-bold tracking-tight mt-1 flex items-center gap-3">
-            <Ticket size={32} weight="duotone" className="text-amber-400" /> Rifas &amp; Sorteios
-          </h1>
-          <p className="text-sm text-slate-400 mt-1">
-            Lança uma rifa, vende números ao balcão e sorteia com animação gravada para os sócios verem.
-          </p>
-        </div>
+        {!embedded && (
+          <div>
+            <div className="text-xs font-bold uppercase tracking-[0.25em] text-slate-500">Sorteios instantâneos</div>
+            <h1 className="font-outfit text-3xl sm:text-4xl font-bold tracking-tight mt-1 flex items-center gap-3">
+              <Ticket size={32} weight="duotone" className="text-amber-400" /> Rifas &amp; Sorteios
+            </h1>
+            <p className="text-sm text-slate-400 mt-1">
+              Lança uma rifa, vende números ao balcão e sorteia com animação gravada para os sócios verem.
+            </p>
+          </div>
+        )}
         {canManage && (
           <button
             data-testid="raffle-new"
             onClick={() => { setEditing(null); setForm({ ...EMPTY }); }}
-            className="px-4 py-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-sm font-bold flex items-center gap-1.5"
+            className={`px-4 py-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-sm font-bold flex items-center gap-1.5 ${embedded ? "ml-auto" : ""}`}
           >
             <Plus size={15} weight="bold" /> Nova rifa
           </button>
