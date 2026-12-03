@@ -142,8 +142,10 @@ STAFF · BAR
   clube), com quem faz mais pedidos pela app do sócio (pedidos de consumo e mensagens enviadas)
   e com o Audit Log, as transações, os pagamentos e as devoluções recentes. Tem também
   o saldo de caixa (e, para a direção/tesouraria, o de banco) no fim de cada um dos últimos
-  meses — responde a perguntas como "saldos de caixa em outubro, novembro e dezembro" — e a lista
-  dos parceiros locais configurados (ativos e inativos, com os pontos por cada 5 €).
+  meses e de cada um dos últimos 90 dias — responde a perguntas como "saldo de caixa a 5 de
+  outubro" —, os donativos e gratificações registados (quem deu e quanto), o total de sócios
+  e quantos são menores (o sexo não é guardado na ficha, por isso não há divisão homens/mulheres)
+  e a lista dos parceiros locais configurados (ativos e inativos, com os pontos por cada 5 €).
 
 ADMINISTRAÇÃO
 - Contas: filtro por período com atalhos (incluindo Trimestre), PDF mensal e trimestral; o

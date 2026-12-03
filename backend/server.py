@@ -10546,6 +10546,14 @@ LAGARTO_STAFF_ACTION_PROMPT = (
     "Quem faz mais pedidos pela app do sócio (pedidos de consumo e mensagens enviadas) está no bloco "
     "«PEDIDOS PELA APP DO SÓCIO»: responde com os nomes, número de pedidos e valores — NUNCA digas que "
     "não tens essa estatística nem mandes confirmar com a direção.\n"
+    "Quem já fez donativos e quanto está no bloco «DONATIVOS E GRATIFICAÇÕES»: dá os nomes das "
+    "gratificações, o motivo dos depósitos e os valores — nunca digas que não há registo de donativos.\n"
+    "O saldo de caixa (e de banco) de um dia concreto está no bloco «SALDO NO FIM DE CADA DIA»: usa a "
+    "linha desse dia e responde com o valor exato — nunca mandes confirmar com a direção nem digas que só "
+    "tens o saldo mensal.\n"
+    "Quantos sócios existem e quantos são menores está no bloco «SÓCIOS (total real)»: responde com esses "
+    "números. A ficha não guarda o sexo/género, por isso não há contagem de homens e mulheres — diz isso "
+    "com franqueza em vez de inventar.\n"
     "Tens também o bloco «AUDITORIA» (últimas ações do Audit Log), «TRANSAÇÕES RECENTES» (vendas), "
     "«PAGAMENTOS RECENTES» e «DEVOLUÇÕES / ESTORNOS»: usa-os para responder sobre histórico, quem "
     "registou o quê e devoluções. NUNCA digas que não tens acesso ao Audit Log, às transações ou ao "
@@ -10818,6 +10826,18 @@ def _lisbon_month(iso) -> str:
         return str(iso or "")[:7]
 
 
+def _lisbon_day(iso) -> str:
+    """Dia (YYYY-MM-DD) de um instante ISO, no fuso de Lisboa."""
+    try:
+        from zoneinfo import ZoneInfo
+        dt = datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(ZoneInfo("Europe/Lisbon")).strftime("%Y-%m-%d")
+    except Exception:
+        return str(iso or "")[:10]
+
+
 def _month_label_pt(month: str) -> str:
     try:
         year, mon = month.split("-")
@@ -10826,19 +10846,18 @@ def _month_label_pt(month: str) -> str:
         return month
 
 
-async def _monthly_balances(months: int = 6) -> list:
-    """Saldo de caixa, MBWay e banco no fim de cada um dos últimos `months` meses.
-    Usa as mesmas regras de `_account_balances()`, mas acumuladas por mês: o saldo
-    de um mês é o acumulado desde o início até ao fim desse mês."""
+async def _balance_deltas(period_of) -> dict:
+    """Movimentos de caixa, MBWay e banco agrupados por período (`period_of(iso)`),
+    com as mesmas regras de `_account_balances()`."""
     payments = await db.payments.find({"source": {"$ne": "refund"}}, {"_id": 0}).to_list(50000)
     wds = await db.cash_withdrawals.find({}, {"_id": 0}).to_list(50000)
     deltas: dict = {}
 
     def add(iso, cash: float = 0.0, mbway: float = 0.0, bank: float = 0.0):
-        month = _lisbon_month(iso)
-        if not month:
+        period = period_of(iso)
+        if not period:
             return
-        row = deltas.setdefault(month, {"cash": 0.0, "mbway": 0.0, "bank": 0.0})
+        row = deltas.setdefault(period, {"cash": 0.0, "mbway": 0.0, "bank": 0.0})
         row["cash"] += cash
         row["mbway"] += mbway
         row["bank"] += bank
@@ -10865,6 +10884,14 @@ async def _monthly_balances(months: int = 6) -> list:
             add(iso, bank=-amount)
         elif kind == "mbway_reset":
             add(iso, mbway=-amount)
+    return deltas
+
+
+async def _monthly_balances(months: int = 6) -> list:
+    """Saldo de caixa, MBWay e banco no fim de cada um dos últimos `months` meses.
+    Usa as mesmas regras de `_account_balances()`, mas acumuladas por mês: o saldo
+    de um mês é o acumulado desde o início até ao fim desse mês."""
+    deltas = await _balance_deltas(_lisbon_month)
     if not deltas:
         return []
     try:
@@ -10927,6 +10954,59 @@ async def _lagarto_monthly_balance_lines(include_bank: bool = True) -> list:
         "SALDOS MENSAIS: responde com estes valores quando perguntarem pelo saldo de caixa ou de banco de "
         "um mês (outubro, novembro, dezembro, …). O saldo de um mês é o acumulado até ao fim desse mês, não "
         "só o movimento desse mês. Nunca digas que não tens saldos mensais — tens aqui os últimos 6 meses."
+    )
+    return lines
+
+
+async def _daily_balances(days: int = 90) -> list:
+    """Saldo de caixa e banco no fim de cada um dos últimos `days` dias."""
+    deltas = await _balance_deltas(_lisbon_day)
+    if not deltas:
+        return []
+    try:
+        from zoneinfo import ZoneInfo
+        today = datetime.now(ZoneInfo("Europe/Lisbon")).date()
+    except Exception:
+        today = datetime.now(timezone.utc).date()
+    start = today - timedelta(days=max(days, 1) - 1)
+    cash = mbway = bank = 0.0
+    for day in sorted(deltas):
+        if day >= start.isoformat():
+            continue
+        row = deltas[day]
+        cash += row["cash"]
+        mbway += row["mbway"]
+        bank += row["bank"]
+    out = []
+    day = start
+    while day <= today:
+        row = deltas.get(day.isoformat()) or {"cash": 0.0, "mbway": 0.0, "bank": 0.0}
+        cash += row["cash"]
+        mbway += row["mbway"]
+        bank += row["bank"]
+        out.append({"date": day.isoformat(), "cash": round(cash, 2), "bank": round(mbway + bank, 2)})
+        day += timedelta(days=1)
+    return out
+
+
+async def _lagarto_daily_balance_lines(days: int = 90, include_bank: bool = True) -> list:
+    """Bloco do Lagarto com o saldo de caixa e banco no fim de cada dia recente."""
+    rows = await _daily_balances(days)
+    if not rows:
+        return []
+    header = f"SALDO NO FIM DE CADA DIA (últimos {len(rows)} dias · caixa = numerário na gaveta"
+    header += " · banco = MBWay + depósitos/movimentos):" if include_bank else "):"
+    lines = [header]
+    for r in rows:
+        d = r["date"]
+        line = f"- {d[8:10]}/{d[5:7]}/{d[:4]}: caixa {r['cash']:.2f} €"
+        if include_bank:
+            line += f" · banco {r['bank']:.2f} €"
+        lines.append(line)
+    lines.append(
+        "SALDOS DIÁRIOS: para uma data concreta (ex.: «saldo de caixa a 5 de outubro») usa a linha desse dia. "
+        "O valor é o acumulado até ao fim desse dia, não o movimento do dia. Nunca digas que não tens o saldo "
+        "de um dia específico — tens aqui os últimos 90 dias, dia a dia."
     )
     return lines
 
@@ -11018,6 +11098,77 @@ async def _lagarto_app_request_lines() -> list:
     return lines
 
 
+async def _lagarto_donation_lines() -> list:
+    """Donativos registados e gratificações acima de 10 € — quem deu e quanto."""
+    deposits = await db.cash_withdrawals.find(
+        {"kind": "deposit_in", "category": "donativos"}, {"_id": 0}
+    ).sort("created_at", 1).to_list(200)
+    tips = await db.payments.find(
+        {"tip": {"$gt": 10}}, {"_id": 0, "client_name": 1, "tip": 1, "created_at": 1}
+    ).sort("created_at", 1).to_list(500)
+    if not deposits and not tips:
+        return [
+            "DONATIVOS: não há donativos registados (depósitos da categoria Donativos) nem gratificações "
+            "acima de 10 €. Diz isso quando perguntarem por donativos."
+        ]
+    lines = ["DONATIVOS E GRATIFICAÇÕES (quem deu e quanto · dados reais da app):"]
+    total = 0.0
+    for d in deposits:
+        amount = float(d.get("amount") or 0)
+        total += amount
+        lines.append(
+            f"- Depósito de donativo #{d.get('tx_number') or '—'} · {str(d.get('created_at'))[:10]} · "
+            f"{amount:.2f} € para {d.get('target') or '—'} · motivo: {d.get('note') or 'sem descrição'}"
+        )
+    for t in tips:
+        amount = float(t.get("tip") or 0)
+        total += amount
+        lines.append(
+            f"- Gratificação de {t.get('client_name') or '—'} · {str(t.get('created_at'))[:10]} · {amount:.2f} €"
+        )
+    lines.append(
+        f"TOTAL DE DONATIVOS E GRATIFICAÇÕES: {total:.2f} €. Nas gratificações o nome é o sócio/cliente que "
+        "deu; nos depósitos de donativos o nome do dador pode não estar registado (só o motivo) — se for o "
+        "caso, diz o motivo e que o dador não está identificado na app. Nunca digas que não tens registo de donativos."
+    )
+    return lines
+
+
+async def _lagarto_member_demographics_lines() -> list:
+    """Quantos sócios existem, quantos são menores e quantos são honorários."""
+    members = await db.clients.find(
+        {"is_member": True, "archived": {"$ne": True}, "is_temp": {"$ne": True}},
+        {"_id": 0, "id": 1, "is_minor": 1, "birthday": 1, "is_honorary": 1, "family_head_client_id": 1},
+    ).to_list(5000)
+    if not members:
+        return ["SÓCIOS: ainda não há sócios registados."]
+    today = datetime.now(timezone.utc).date()
+    minors = 0
+    for m in members:
+        if m.get("is_minor") or m.get("family_head_client_id"):
+            minors += 1
+            continue
+        b = m.get("birthday")
+        if not b:
+            continue
+        try:
+            bd = datetime.fromisoformat(str(b)[:10]).date()
+            age = today.year - bd.year - ((today.month, today.day) < (bd.month, bd.day))
+            if age < 18:
+                minors += 1
+        except Exception:
+            continue
+    honorary = sum(1 for m in members if m.get("is_honorary"))
+    with_bday = sum(1 for m in members if m.get("birthday"))
+    return [
+        f"SÓCIOS (total real): {len(members)} sócio(s) · {len(members) - minors} maior(es) de idade · "
+        f"{minors} menor(es) · {honorary} honorário(s) · {with_bday} com data de nascimento registada.",
+        "SÓCIOS: responde com estes números quando perguntarem quantos sócios temos e quantos são menores. "
+        "A ficha do sócio NÃO guarda o sexo/género, por isso não existe contagem de homens e mulheres: diz isso "
+        "com franqueza (é preciso registar o sexo na ficha para ter essa estatística) e não inventes a divisão.",
+    ]
+
+
 async def _lagarto_staff_context(user: Optional[dict] = None) -> str:
     """Retrato completo do POS para o Lagarto Amarelo: produtos e stock, vendas,
     caixa e banco, pendentes do balcão, mesas abertas, fichas temporárias e dívidas."""
@@ -11088,6 +11239,7 @@ async def _lagarto_staff_context(user: Optional[dict] = None) -> str:
     else:
         lines.append("- Banco: estes valores são reservados à direção/tesouraria; diz isso se te perguntarem.")
     lines += await _lagarto_monthly_balance_lines(include_bank=can_see_bank)
+    lines += await _lagarto_daily_balance_lines(include_bank=can_see_bank)
     lines.append(f"- Bar está {'ABERTO' if bar.get('open') else 'FECHADO'}.")
     if bar.get("open") and bar.get("opening_cash_declared") is not None:
         lines.append(
@@ -11201,6 +11353,8 @@ async def _lagarto_staff_context(user: Optional[dict] = None) -> str:
     lines += await _lagarto_app_request_lines()
     lines += await _lagarto_activity_lines()
     lines += await _lagarto_partner_lines()
+    lines += await _lagarto_donation_lines()
+    lines += await _lagarto_member_demographics_lines()
     suppliers = await db.suppliers.find(
         {"balance": {"$gt": 0}}, {"_id": 0, "name": 1, "balance": 1}
     ).sort("balance", -1).to_list(10)
