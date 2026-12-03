@@ -11361,6 +11361,7 @@ async def _raffle_purchase(raffle: dict, client_doc: dict, numbers: List[int], p
 
     now = datetime.now(timezone.utc).isoformat()
     sale_id = None
+    tx_no = None
     if payment == "account":
         sale_id = str(uuid.uuid4())
         tx_no = await _next_tx_number()
@@ -11427,7 +11428,7 @@ async def _raffle_purchase(raffle: dict, client_doc: dict, numbers: List[int], p
         claimed.append(n)
 
     await _audit(
-        "raffle_sale", actor, entity="raffle", entity_id=rid,
+        "raffle_sale", actor, entity="raffle", entity_id=rid, tx_number=tx_no,
         summary=f"Rifa «{raffle.get('name')}» · {len(numbers)} número(s) "
                 f"({', '.join(str(n) for n in numbers)}) · {total:.2f} €"
                 + (f" · pago com {points_cost} pontos" if payment == "points" else " · conta corrente")
@@ -11504,13 +11505,18 @@ async def update_raffle(raffle_id: str, body: RaffleUpdateIn,
     res = await db.raffles.update_one({"id": raffle_id}, {"$set": update})
     if res.matched_count == 0:
         raise HTTPException(status_code=404, detail="Rifa não encontrada")
+    doc = await db.raffles.find_one({"id": raffle_id}, {"_id": 0, "video_data": 0})
     if "active" in update:
         await _audit(
             "raffle_active", user["email"], entity="raffle", entity_id=raffle_id,
             summary=("Rifa reativada — venda de números ligada" if update["active"]
                      else "Rifa pausada — venda de números desativada"),
         )
-    doc = await db.raffles.find_one({"id": raffle_id}, {"_id": 0, "video_data": 0})
+    else:
+        await _audit(
+            "raffle_update", user["email"], entity="raffle", entity_id=raffle_id,
+            summary=f"Rifa «{doc.get('name')}» atualizada · {', '.join(sorted(update))}",
+        )
     return _raffle_public(doc, staff=True)
 
 
@@ -11519,12 +11525,14 @@ async def delete_raffle(raffle_id: str, user: dict = Depends(require_role("admin
     raffle = await db.raffles.find_one({"id": raffle_id}, {"_id": 0})
     if not raffle:
         raise HTTPException(status_code=404, detail="Rifa não encontrada")
-    if raffle.get("numbers"):
-        raise HTTPException(status_code=400, detail="Já há números vendidos — não podes apagar esta rifa")
+    sold = [n for n in (raffle.get("numbers") or []) if n.get("number") is not None]
+    sold_total = round(sum(float(raffle.get("price") or 0) for n in sold if n.get("payment") == "account"), 2)
     await db.raffles.delete_one({"id": raffle_id})
     await _audit("raffle_delete", user["email"], entity="raffle", entity_id=raffle_id,
-                 summary=f"Rifa «{raffle.get('name')}» apagada")
-    return {"ok": True}
+                 summary=f"Rifa «{raffle.get('name')}» apagada definitivamente · {len(sold)} número(s) vendido(s)"
+                         + (f" · {sold_total:.2f} €" if sold else "")
+                         + (" · já sorteada" if raffle.get("status") == "drawn" else ""))
+    return {"ok": True, "sold_numbers": len(sold)}
 
 
 @api_router.post("/raffles/{raffle_id}/sell")

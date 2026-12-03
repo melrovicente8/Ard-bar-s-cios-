@@ -79,7 +79,10 @@ export default function Rifas() {
   };
 
   const remove = async (r) => {
-    if (!window.confirm(`Apagar a rifa «${r.name}»?`)) return;
+    const msg = r.sold_count > 0
+      ? `Apagar definitivamente a rifa «${r.name}»?\n\nTem ${r.sold_count} número(s) vendido(s). As vendas já lançadas ficam nas Transações (com o seu nº de transação) e no Audit Log, mas a rifa e a grelha desaparecem.`
+      : `Apagar definitivamente a rifa «${r.name}»?`;
+    if (!window.confirm(msg)) return;
     try {
       await api.delete(`/raffles/${r.id}`);
       toast.success("Rifa apagada");
@@ -214,10 +217,11 @@ export default function Rifas() {
                         <VideoCamera size={12} weight="fill" /> Vídeo
                       </button>
                     )}
-                    {user?.role === "admin" && r.sold_count === 0 && (
+                    {user?.role === "admin" && (
                       <button
+                        data-testid={`raffle-delete-${r.id}`}
                         onClick={() => remove(r)}
-                        title="Apagar rifa"
+                        title="Apagar rifa definitivamente"
                         className="px-2 py-1.5 rounded-md bg-slate-800 text-slate-400 hover:text-rose-300"
                       >
                         <Trash size={12} />
