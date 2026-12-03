@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import api, { euro, formatApiErrorDetail, API } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import { toast } from "sonner";
-import { Ticket, Plus, Trophy, VideoCamera, Trash, X, SpinnerGap } from "@phosphor-icons/react";
+import { Ticket, Plus, Trophy, VideoCamera, Trash, X, SpinnerGap, PencilSimple } from "@phosphor-icons/react";
 import RaffleSellModal from "../components/RaffleSellModal";
 import RaffleDraw from "../components/RaffleDraw";
 
@@ -23,6 +23,7 @@ export default function Rifas() {
   const [raffles, setRaffles] = useState([]);
   const [loading, setLoading] = useState(true);
   const [form, setForm] = useState(null);
+  const [editing, setEditing] = useState(null);
   const [saving, setSaving] = useState(false);
   const [selling, setSelling] = useState(null);
   const [drawing, setDrawing] = useState(null);
@@ -48,17 +49,24 @@ export default function Rifas() {
     reader.readAsDataURL(file);
   };
 
-  const create = async () => {
+  const save = async () => {
     setSaving(true);
     try {
-      await api.post("/raffles", {
+      const payload = {
         ...form,
         total_numbers: Number(form.total_numbers),
         price: Number(form.price),
         points_price: Number(form.points_price) || 0,
-      });
-      toast.success("Rifa lançada — os sócios já foram avisados");
+      };
+      if (editing) {
+        await api.put(`/raffles/${editing.id}`, payload);
+        toast.success("Rifa atualizada");
+      } else {
+        await api.post("/raffles", payload);
+        toast.success("Rifa lançada — os sócios já foram avisados");
+      }
       setForm(null);
+      setEditing(null);
       load();
     } catch (e) {
       toast.error(formatApiErrorDetail(e.response?.data?.detail));
@@ -66,6 +74,22 @@ export default function Rifas() {
       setSaving(false);
     }
   };
+
+  const openEdit = (r) => {
+    setEditing(r);
+    setForm({
+      name: r.name || "",
+      prize: r.prize || "",
+      prize_image: r.prize_image || null,
+      total_numbers: r.total_numbers,
+      price: r.price,
+      points_price: r.points_price || 0,
+      draw_mode: r.draw_mode || "manual",
+      note: r.note || "",
+    });
+  };
+
+  const closeForm = () => { setForm(null); setEditing(null); };
 
   const toggleActive = async (r) => {
     const next = r.active === false;
@@ -107,7 +131,7 @@ export default function Rifas() {
         {canManage && (
           <button
             data-testid="raffle-new"
-            onClick={() => setForm({ ...EMPTY })}
+            onClick={() => { setEditing(null); setForm({ ...EMPTY }); }}
             className="px-4 py-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-sm font-bold flex items-center gap-1.5"
           >
             <Plus size={15} weight="bold" /> Nova rifa
@@ -176,6 +200,16 @@ export default function Rifas() {
                   )}
 
                   <div className="mt-3 flex flex-wrap gap-2">
+                    {canManage && (
+                      <button
+                        data-testid={`raffle-edit-${r.id}`}
+                        onClick={() => openEdit(r)}
+                        title="Editar dados da rifa (corrigir ou mudar preço)"
+                        className="px-2 py-1.5 rounded-md bg-slate-800 text-slate-300 hover:text-amber-300"
+                      >
+                        <PencilSimple size={12} weight="bold" />
+                      </button>
+                    )}
                     {r.status === "open" && r.active !== false && (
                       <button
                         data-testid={`raffle-sell-${r.id}`}
@@ -237,11 +271,11 @@ export default function Rifas() {
 
       {/* Criar rifa */}
       {form && (
-        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/85 backdrop-blur-sm p-4" onClick={() => setForm(null)} data-testid="raffle-create-modal">
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/85 backdrop-blur-sm p-4" onClick={closeForm} data-testid="raffle-create-modal">
           <div className="bg-slate-900 border border-amber-500/30 rounded-2xl w-full max-w-lg max-h-[92vh] overflow-y-auto p-5" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-3">
-              <h3 className="font-outfit text-xl font-bold text-amber-200">Nova rifa</h3>
-              <button onClick={() => setForm(null)} className="p-1.5 rounded bg-slate-800 text-slate-400"><X size={16} weight="bold" /></button>
+              <h3 className="font-outfit text-xl font-bold text-amber-200">{editing ? "Editar rifa" : "Nova rifa"}</h3>
+              <button onClick={closeForm} className="p-1.5 rounded bg-slate-800 text-slate-400"><X size={16} weight="bold" /></button>
             </div>
             <div className="space-y-3">
               <label className="block">
@@ -256,6 +290,9 @@ export default function Rifas() {
                 <label className="block">
                   <span className="text-[10px] font-bold uppercase tracking-[0.15em] text-slate-500">Nº de números</span>
                   <input data-testid="raffle-total" type="number" min={2} max={500} value={form.total_numbers} onChange={(e) => setForm({ ...form, total_numbers: e.target.value })} className="mt-1 w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-white" />
+                  {editing && editing.sold_count > 0 && (
+                    <span className="text-[10px] text-slate-500">Já vendidos {editing.sold_count} — não podes ficar com menos</span>
+                  )}
                 </label>
                 <label className="block">
                   <span className="text-[10px] font-bold uppercase tracking-[0.15em] text-slate-500">Preço por número (€)</span>
@@ -286,12 +323,12 @@ export default function Rifas() {
               </label>
             </div>
             <button
-              data-testid="raffle-create"
-              onClick={create}
+              data-testid={editing ? "raffle-edit-save" : "raffle-create"}
+              onClick={save}
               disabled={saving || !form.name.trim()}
               className="mt-4 w-full py-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-slate-950 font-bold"
             >
-              {saving ? "A lançar…" : "Lançar rifa e avisar os sócios"}
+              {saving ? "A guardar…" : editing ? "Guardar alterações" : "Lançar rifa e avisar os sócios"}
             </button>
           </div>
         </div>

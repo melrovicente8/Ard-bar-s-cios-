@@ -11190,6 +11190,9 @@ class RaffleUpdateIn(BaseModel):
     prize_image: Optional[str] = None
     draw_mode: Optional[str] = None
     points_price: Optional[int] = None
+    price: Optional[float] = None
+    total_numbers: Optional[int] = None
+    note: Optional[str] = None
     active: Optional[bool] = None  # pausar/reativar a venda de números
 
 
@@ -11502,6 +11505,41 @@ async def update_raffle(raffle_id: str, body: RaffleUpdateIn,
         update["draw_mode"] = "auto" if str(update["draw_mode"]).lower() == "auto" else "manual"
     if not update:
         raise HTTPException(status_code=400, detail="Nada para atualizar")
+    current = await db.raffles.find_one({"id": raffle_id}, {"_id": 0, "numbers": 1})
+    if not current:
+        raise HTTPException(status_code=404, detail="Rifa não encontrada")
+    sold = len([n for n in (current.get("numbers") or []) if n.get("number") is not None])
+    if "total_numbers" in update:
+        tn = int(update["total_numbers"])
+        if tn < 2 or tn > RAFFLE_MAX_NUMBERS:
+            raise HTTPException(status_code=400, detail=f"A grelha deve ter entre 2 e {RAFFLE_MAX_NUMBERS} números")
+        if tn < sold:
+            raise HTTPException(status_code=400, detail=f"Já foram vendidos {sold} números — a grelha não pode ficar com menos")
+        update["total_numbers"] = tn
+    if "name" in update:
+        update["name"] = (update["name"] or "").strip()[:120]
+        if not update["name"]:
+            raise HTTPException(status_code=400, detail="Dá um nome à rifa")
+    if "prize" in update:
+        update["prize"] = (update["prize"] or "").strip()[:200]
+    if "note" in update:
+        update["note"] = (update["note"] or "").strip()[:400] or None
+    if "total_numbers" in update:
+        total = int(update["total_numbers"])
+        if total < 2 or total > RAFFLE_MAX_NUMBERS:
+            raise HTTPException(status_code=400, detail=f"A grelha deve ter entre 2 e {RAFFLE_MAX_NUMBERS} números")
+        if total < sold:
+            raise HTTPException(status_code=400,
+                                detail=f"Já foram vendidos {sold} números — a grelha não pode ficar com menos")
+        update["total_numbers"] = total
+    if "price" in update:
+        if float(update["price"]) < 0:
+            raise HTTPException(status_code=400, detail="Preço inválido")
+        update["price"] = round(float(update["price"]), 2)
+    if "points_price" in update and int(update["points_price"]) < 0:
+        raise HTTPException(status_code=400, detail="Preço inválido")
+    if update.get("prize_image") and len(update["prize_image"]) > 2_500_000:
+        raise HTTPException(status_code=400, detail="Fotografia do prémio demasiado grande")
     res = await db.raffles.update_one({"id": raffle_id}, {"$set": update})
     if res.matched_count == 0:
         raise HTTPException(status_code=404, detail="Rifa não encontrada")
