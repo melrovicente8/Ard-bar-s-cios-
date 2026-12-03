@@ -10496,10 +10496,20 @@ async def _lagarto_answer(message: str, history: Optional[List[dict]], extra_pro
         ARDN_SYSTEM_PROMPT + (extra_prompt or "")
         + LAGARTO_MANUAL_CONTEXT + await _lagarto_archive_context()
     )
-    try:
-        data = await asyncio.to_thread(_gemini_generate, api_key, ASSISTANT_MODEL, contents, system_prompt)
-    except Exception as exc:
-        logger.warning("Lagarto Amarelo (Gemini) falhou: %s", exc)
+    # O Gemini devolve 503/429 com frequência quando está sobrecarregado —
+    # tentar outra vez antes de desistir evita o «Algo correu mal» no widget.
+    data = None
+    last_exc: Optional[Exception] = None
+    for attempt in range(3):
+        try:
+            data = await asyncio.to_thread(_gemini_generate, api_key, ASSISTANT_MODEL, contents, system_prompt)
+            break
+        except Exception as exc:
+            last_exc = exc
+            if attempt < 2:
+                await asyncio.sleep(1.5 * (attempt + 1))
+    if data is None:
+        logger.warning("Lagarto Amarelo (Gemini) falhou: %s", last_exc)
         raise HTTPException(status_code=502, detail="O Lagarto Amarelo não conseguiu responder agora. Tenta novamente.")
     parts = (((data.get("candidates") or [{}])[0].get("content") or {}).get("parts")) or []
     reply = "".join(p.get("text", "") for p in parts).strip()
@@ -10514,12 +10524,13 @@ from types import SimpleNamespace
 LAGARTO_STAFF_ACTION_PROMPT = (
     "\n\n--- MODO BALCÃO (staff) ---\n"
     "Além de responder a perguntas, ajudas o staff a lançar pedidos e a tratar do bar. Tens abaixo "
-    "um retrato atual do POS (produtos e stock, vendas de hoje/7/30 dias, saldos de caixa e banco, "
-    "pendentes do balcão, mesas abertas, fichas temporárias, rifas, dívidas e fornecedores). Usa SÓ "
-    "esses dados.\n"
-    "Os valores de caixa, banco, vendas e stock do bloco «ESTADO ATUAL DO POS» são reais e lidos "
-    "agora da base de dados: podes dizê-los com exatidão. NUNCA digas que não tens acesso a esses "
-    "valores nem mandes o utilizador consultar outro ecrã para os obter — responde tu com o número.\n"
+    "um retrato atual do POS (produtos e stock, preços de custo e margens, vendas de hoje/7/30 dias, "
+    "saldos de caixa e banco, pendentes do balcão, mesas abertas, fichas temporárias, rifas, dívidas e "
+    "fornecedores). Usa SÓ esses dados.\n"
+    "Os valores de caixa, banco, vendas, stock, custos e margens do bloco «ESTADO ATUAL DO POS» são "
+    "reais e lidos agora da base de dados: podes dizê-los com exatidão e calcular a margem de qualquer "
+    "produto. NUNCA digas que não tens acesso a esses valores nem que não consegues confirmar uma "
+    "margem, e não mandes o utilizador consultar outro ecrã — responde tu com o número.\n"
     "Quando o utilizador pedir uma AÇÃO, responde APENAS com um objeto JSON válido, sem texto à volta:\n"
     '{"reply":"frase curta a confirmar o que vais fazer",'
     '"action":{"type":"order","client":"nº de sócio, nome ou id","items":[{"name":"nome do produto","quantity":2}],"note":"opcional"}}\n'
@@ -10615,12 +10626,34 @@ async def _lagarto_staff_context(user: Optional[dict] = None) -> str:
     caixa e banco, pendentes do balcão, mesas abertas, fichas temporárias e dívidas."""
     role = (user or {}).get("role") or "funcionario"
     can_see_bank = role in ("admin", "tesoureiro", "presidente")
-    products = await db.products.find({}, {"_id": 0, "id": 1, "name": 1, "price": 1, "quantity": 1, "category": 1}).to_list(500)
-    lines = ["\n--- ESTADO ATUAL DO POS (dados reais, lidos agora da base de dados) ---", "PRODUTOS (nome · preço · stock):"]
-    lines += [
-        f"- {p.get('name')} · {float(p.get('price') or 0):.2f} € · stock {int(p.get('quantity') or 0)}"
-        for p in products[:80]
-    ]
+    can_see_cost = role in ("admin", "tesoureiro", "presidente")
+    products = await db.products.find(
+        {}, {"_id": 0, "id": 1, "name": 1, "price": 1, "quantity": 1, "category": 1, "cost_price": 1}
+    ).to_list(500)
+    lines = ["\n--- ESTADO ATUAL DO POS (dados reais, lidos agora da base de dados) ---"]
+    if can_see_cost:
+        lines.append("PRODUTOS (nome · preço venda · custo · margem % · margem € · stock):")
+        for p in products[:120]:
+            price = float(p.get("price") or 0)
+            cost = float(p.get("cost_price") if p.get("cost_price") is not None else round(price * 0.88, 2))
+            margin = round(price - cost, 2)
+            pct = (margin / price * 100) if price > 0 else 0.0
+            lines.append(
+                f"- {p.get('name')} · {price:.2f} € · custo {cost:.2f} € · "
+                f"margem {pct:.1f}% ({margin:.2f} €) · stock {int(p.get('quantity') or 0)}"
+            )
+        lines.append(
+            "MARGEM: margem € = preço de venda − preço de custo; margem % = margem € ÷ preço de venda × 100. "
+            "Quando o custo não está definido na ficha usa-se 88% do preço de venda (estimativa da app). "
+            "Calcula e diz a margem de qualquer produto da lista — nunca respondas que não consegues confirmar."
+        )
+    else:
+        lines.append("PRODUTOS (nome · preço · stock):")
+        lines += [
+            f"- {p.get('name')} · {float(p.get('price') or 0):.2f} € · stock {int(p.get('quantity') or 0)}"
+            for p in products[:80]
+        ]
+        lines.append("- Custos e margens: reservados à direção/tesouraria; diz isso se te perguntarem.")
     # Vendas de hoje / 7 dias / 30 dias
     now_utc = datetime.now(timezone.utc)
     today_iso = now_utc.replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
