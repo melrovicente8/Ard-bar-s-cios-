@@ -10535,6 +10535,9 @@ LAGARTO_STAFF_ACTION_PROMPT = (
     "reais e lidos agora da base de dados: podes dizê-los com exatidão e calcular a margem de qualquer "
     "produto. NUNCA digas que não tens acesso a esses valores nem que não consegues confirmar uma "
     "margem, e não mandes o utilizador consultar outro ecrã — responde tu com o número.\n"
+    "O ranking dos produtos e das bebidas mais vendidos/consumidos está no bloco «PRODUTOS MAIS "
+    "VENDIDOS» / «BEBIDAS MAIS VENDIDAS»: lista as posições, unidades e receita exatas. NUNCA digas "
+    "que não tens o histórico de vendas nem mandes confirmar com a direção.\n"
     "Quando o utilizador pedir uma AÇÃO, responde APENAS com um objeto JSON válido, sem texto à volta:\n"
     '{"reply":"frase curta a confirmar o que vais fazer",'
     '"action":{"type":"order","client":"nº de sócio, nome ou id","items":[{"name":"nome do produto","quantity":2}],"note":"opcional"}}\n'
@@ -10630,6 +10633,55 @@ async def _lagarto_resolve_client(value: str) -> Optional[dict]:
     return partial[0] if partial else None
 
 
+_LAGARTO_DRINK_CATEGORIES = {
+    "bebida", "bebidas", "café", "cafe", "cerveja", "energética", "energetica",
+    "licor", "refrigerante", "vinho", "água", "agua",
+}
+
+
+async def _lagarto_sales_ranking_lines(products: list) -> list:
+    """Ranking real de produtos mais vendidos (unidades e receita) a partir das vendas."""
+    qty_by_pid: dict = {}
+    rev_by_pid: dict = {}
+    async for s in db.sales.find({}, {"items": 1}):
+        for it in s.get("items", []):
+            pid = it.get("product_id")
+            if not pid or str(pid).startswith("quota-") or it.get("is_house_account"):
+                continue
+            qty = int(it.get("quantity") or 0)
+            if qty <= 0:
+                continue
+            qty_by_pid[pid] = qty_by_pid.get(pid, 0) + qty
+            unit = float(it.get("unit_price") or it.get("price") or 0)
+            rev_by_pid[pid] = rev_by_pid.get(pid, 0.0) + float(it.get("subtotal") or unit * qty)
+    prods = {p["id"]: p for p in products if p.get("id")}
+    ranked = []
+    for pid, qty in qty_by_pid.items():
+        p = prods.get(pid)
+        if not p or p.get("is_quota") or (p.get("category") or "").strip().lower() == "cotas":
+            continue
+        ranked.append((p, qty, round(rev_by_pid.get(pid, 0.0), 2)))
+    if not ranked:
+        return []
+    ranked.sort(key=lambda row: (-row[1], row[0].get("name") or ""))
+    lines = ["PRODUTOS MAIS VENDIDOS (unidades vendidas no histórico · receita):"]
+    for i, (p, qty, rev) in enumerate(ranked[:12], 1):
+        lines.append(f"{i}. {p.get('name')} · {p.get('category') or '—'} · {qty} un · {rev:.2f} €")
+    drinks = [
+        row for row in ranked
+        if (row[0].get("category") or "").strip().lower() in _LAGARTO_DRINK_CATEGORIES
+    ]
+    if drinks:
+        lines.append("BEBIDAS MAIS VENDIDAS (top 5, ranking real):")
+        for i, (p, qty, rev) in enumerate(drinks[:5], 1):
+            lines.append(f"{i}. {p.get('name')} · {qty} un · {rev:.2f} €")
+    lines.append(
+        "RANKING: responde a perguntas sobre os produtos ou bebidas mais vendidos/consumidos com estes "
+        "números exatos — nunca digas que não tens o histórico de vendas nem mandes consultar outro ecrã."
+    )
+    return lines
+
+
 async def _lagarto_staff_context(user: Optional[dict] = None) -> str:
     """Retrato completo do POS para o Lagarto Amarelo: produtos e stock, vendas,
     caixa e banco, pendentes do balcão, mesas abertas, fichas temporárias e dívidas."""
@@ -10685,6 +10737,8 @@ async def _lagarto_staff_context(user: Optional[dict] = None) -> str:
             f"- #{s.get('tx_number') or '—'} · {s.get('client_name') or '—'} · {float(s.get('total') or 0):.2f} €"
             for s in recent_sales
         ]
+    # Ranking real de produtos/bebidas mais vendidos
+    lines += await _lagarto_sales_ranking_lines(products)
     # Caixa e banco (valores reais da app)
     balances = await _account_balances()
     bar = await db.club_state.find_one({"_id": "bar"}, {"_id": 0}) or {}

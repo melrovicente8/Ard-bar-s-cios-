@@ -137,7 +137,8 @@ STAFF · BAR
   simulações" remove-as e devolve os saldos.
 - Lagarto: pode preparar encomendas (pedido de consumo), abates de produto, alterações de preço de
   produtos existentes (só direção/tesouraria) e produtos novos; as ações ficam pendentes e só
-  executam quando o staff confirma.
+  executam quando o staff confirma. Responde também com o ranking real dos produtos e das
+  bebidas mais vendidos (unidades e receita), lido do histórico de vendas.
 
 ADMINISTRAÇÃO
 - Contas: filtro por período com atalhos (incluindo Trimestre), PDF mensal e trimestral; o
