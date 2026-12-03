@@ -10543,6 +10543,9 @@ LAGARTO_STAFF_ACTION_PROMPT = (
     "que não tens o histórico de vendas nem mandes confirmar com a direção.\n"
     "Quem tem mais e menos presenças está nos blocos «PRESENÇAS» e «SÓCIOS COM MENOS PRESENÇAS»: "
     "responde com esses nomes e número de dias — nunca digas que não tens essa informação.\n"
+    "Quem faz mais pedidos pela app do sócio (pedidos de consumo e mensagens enviadas) está no bloco "
+    "«PEDIDOS PELA APP DO SÓCIO»: responde com os nomes, número de pedidos e valores — NUNCA digas que "
+    "não tens essa estatística nem mandes confirmar com a direção.\n"
     "Tens também o bloco «AUDITORIA» (últimas ações do Audit Log), «TRANSAÇÕES RECENTES» (vendas), "
     "«PAGAMENTOS RECENTES» e «DEVOLUÇÕES / ESTORNOS»: usa-os para responder sobre histórico, quem "
     "registou o quê e devoluções. NUNCA digas que não tens acesso ao Audit Log, às transações ou ao "
@@ -10947,6 +10950,74 @@ async def _lagarto_partner_lines() -> list:
     return lines
 
 
+async def _lagarto_app_request_lines() -> list:
+    """Quem faz mais pedidos pela app do sócio (pedidos de consumo + mensagens enviadas)."""
+    rows: dict = {}
+
+    def row_for(cid, name):
+        row = rows.setdefault(cid or name or "—", {
+            "name": name or "—", "requests": 0, "delivered": 0, "pending": 0,
+            "rejected": 0, "value": 0.0, "messages": 0, "last": "",
+        })
+        if name and row["name"] == "—":
+            row["name"] = name
+        return row
+
+    async for r in db.consumption_requests.find(
+        {}, {"_id": 0, "client_id": 1, "client_name": 1, "total": 1, "status": 1, "created_at": 1}
+    ):
+        row = row_for(r.get("client_id"), r.get("client_name"))
+        row["requests"] += 1
+        status = r.get("status")
+        if status in ("delivered", "approved"):
+            row["delivered"] += 1
+        elif status == "pending":
+            row["pending"] += 1
+        elif status == "rejected":
+            row["rejected"] += 1
+        row["value"] += float(r.get("total") or 0)
+        created = r.get("created_at") or ""
+        if created > row["last"]:
+            row["last"] = created
+
+    async for m in db.socio_messages.find(
+        {"from_staff": {"$ne": True}}, {"_id": 0, "client_id": 1, "client_name": 1}
+    ):
+        row_for(m.get("client_id"), m.get("client_name"))["messages"] += 1
+
+    rows = {k: v for k, v in rows.items() if v["requests"] or v["messages"]}
+    if not rows:
+        return ["PEDIDOS PELA APP DO SÓCIO: ainda não há pedidos de consumo nem mensagens enviadas pela app."]
+
+    ids = [k for k in rows if k != "—"]
+    numbers = {
+        c["id"]: c.get("member_number")
+        for c in await db.clients.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "member_number": 1}).to_list(2000)
+    }
+    ranked = sorted(rows.items(), key=lambda kv: (-kv[1]["requests"], -kv[1]["messages"], kv[1]["name"]))
+    lines = ["PEDIDOS PELA APP DO SÓCIO (pedidos de consumo feitos na app · estado · valor · mensagens enviadas):"]
+    for cid, row in ranked[:10]:
+        num = numbers.get(cid)
+        detail = ""
+        if row["requests"]:
+            detail = (
+                f" ({row['delivered']} entregue(s), {row['pending']} pendente(s), "
+                f"{row['rejected']} recusado(s))"
+            )
+        lines.append(
+            f"- {row['name']}" + (f" (nº {num})" if num else "")
+            + f" · {row['requests']} pedido(s){detail} · {row['value']:.2f} € · "
+            f"{row['messages']} mensagem(ns)" + (f" · último {str(row['last'])[:10]}" if row["last"] else "")
+        )
+    top = ranked[0][1]
+    lines.append(
+        f"QUEM FAZ MAIS PEDIDOS PELA APP DO SÓCIO: {top['name']} com {top['requests']} pedido(s) de consumo "
+        f"({top['value']:.2f} €) e {top['messages']} mensagem(ns) enviada(s). Responde com estes dados quando "
+        "perguntarem quem pede mais pela app — nunca digas que não tens essa estatística."
+    )
+    return lines
+
+
 async def _lagarto_staff_context(user: Optional[dict] = None) -> str:
     """Retrato completo do POS para o Lagarto Amarelo: produtos e stock, vendas,
     caixa e banco, pendentes do balcão, mesas abertas, fichas temporárias e dívidas."""
@@ -11127,6 +11198,7 @@ async def _lagarto_staff_context(user: Optional[dict] = None) -> str:
             for c in consumers
         ]
     lines += await _lagarto_presence_ranking_lines()
+    lines += await _lagarto_app_request_lines()
     lines += await _lagarto_activity_lines()
     lines += await _lagarto_partner_lines()
     suppliers = await db.suppliers.find(

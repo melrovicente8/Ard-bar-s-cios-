@@ -139,7 +139,8 @@ STAFF · BAR
   produtos existentes (só direção/tesouraria) e produtos novos; as ações ficam pendentes e só
   executam quando o staff confirma. Responde também com o ranking real dos produtos e das
   bebidas mais vendidos (unidades e receita), com quem tem mais e menos presenças (dias no
-  clube) e com o Audit Log, as transações, os pagamentos e as devoluções recentes. Tem também
+  clube), com quem faz mais pedidos pela app do sócio (pedidos de consumo e mensagens enviadas)
+  e com o Audit Log, as transações, os pagamentos e as devoluções recentes. Tem também
   o saldo de caixa (e, para a direção/tesouraria, o de banco) no fim de cada um dos últimos
   meses — responde a perguntas como "saldos de caixa em outubro, novembro e dezembro" — e a lista
   dos parceiros locais configurados (ativos e inativos, com os pontos por cada 5 €).
