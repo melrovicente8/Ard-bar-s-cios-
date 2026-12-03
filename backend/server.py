@@ -10374,6 +10374,9 @@ ARDN_SYSTEM_PROMPT = (
     "clubes, etc.), recusa educadamente dizendo que apenas respondes sobre a ARDN. "
     "Nunca inventes factos, valores, nomes ou datas: se não tiveres a informação, diz que não a tens "
     "e sugere confirmar com a direção da ARDN. "
+    "Saldos por mês: o contexto inclui o saldo de caixa (e de banco, quando tens permissão) no fim "
+    "de cada um dos últimos seis meses — usa-o para responder a perguntas sobre saldos de outubro, "
+    "novembro, dezembro ou de qualquer mês dessa lista, dizendo o valor acumulado no fim desse mês. "
     "Contexto do clube: as quotas são mensais; o sócio com quotas em dia (🟢) ou por regularizar (🟡) "
     "acumula pontos, o sócio em dívida (🔴) não pontua; 5 pontos valem 1 €; um pedido de pagamento de "
     "quotas feito na app fica pendente até a direção o confirmar; a Rodada Mista junta sócios na mesma "
@@ -10794,6 +10797,137 @@ async def _lagarto_activity_lines() -> list:
     return lines
 
 
+_MONTH_NAMES_PT = [
+    "janeiro", "fevereiro", "março", "abril", "maio", "junho",
+    "julho", "agosto", "setembro", "outubro", "novembro", "dezembro",
+]
+
+
+def _lisbon_month(iso) -> str:
+    """Mês (YYYY-MM) de um instante ISO, no fuso de Lisboa."""
+    try:
+        from zoneinfo import ZoneInfo
+        dt = datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(ZoneInfo("Europe/Lisbon")).strftime("%Y-%m")
+    except Exception:
+        return str(iso or "")[:7]
+
+
+def _month_label_pt(month: str) -> str:
+    try:
+        year, mon = month.split("-")
+        return f"{_MONTH_NAMES_PT[int(mon) - 1]} {year}"
+    except Exception:
+        return month
+
+
+async def _monthly_balances(months: int = 6) -> list:
+    """Saldo de caixa, MBWay e banco no fim de cada um dos últimos `months` meses.
+    Usa as mesmas regras de `_account_balances()`, mas acumuladas por mês: o saldo
+    de um mês é o acumulado desde o início até ao fim desse mês."""
+    payments = await db.payments.find({"source": {"$ne": "refund"}}, {"_id": 0}).to_list(50000)
+    wds = await db.cash_withdrawals.find({}, {"_id": 0}).to_list(50000)
+    deltas: dict = {}
+
+    def add(iso, cash: float = 0.0, mbway: float = 0.0, bank: float = 0.0):
+        month = _lisbon_month(iso)
+        if not month:
+            return
+        row = deltas.setdefault(month, {"cash": 0.0, "mbway": 0.0, "bank": 0.0})
+        row["cash"] += cash
+        row["mbway"] += mbway
+        row["bank"] += bank
+
+    for p in payments:
+        add(p.get("created_at"), cash=_payment_cash_value(p), mbway=_payment_mbway_value(p))
+    for w in wds:
+        kind = w.get("kind")
+        amount = float(w.get("amount", 0) or 0)
+        iso = w.get("created_at")
+        if kind == "deposit_in":
+            if w.get("target") == "caixa":
+                add(iso, cash=amount)
+            else:
+                add(iso, bank=amount)
+        elif kind == "bank_deposit":
+            # Depósito de caixa para o banco (inclui caixa → banco): sai da gaveta, entra no banco
+            add(iso, cash=-amount, bank=amount)
+        elif kind in ("expense_cash", "credit_refund", "cash_reset"):
+            add(iso, cash=-amount)
+        elif kind == "transfer_bank_cash":
+            add(iso, cash=amount, bank=-amount)
+        elif kind in ("expense_bank", "bank_reset"):
+            add(iso, bank=-amount)
+        elif kind == "mbway_reset":
+            add(iso, mbway=-amount)
+    if not deltas:
+        return []
+    try:
+        from zoneinfo import ZoneInfo
+        current = datetime.now(ZoneInfo("Europe/Lisbon")).strftime("%Y-%m")
+    except Exception:
+        current = datetime.now(timezone.utc).strftime("%Y-%m")
+    year, mon = int(current[:4]), int(current[5:7])
+    window = []
+    for _ in range(max(months, 1)):
+        window.append(f"{year:04d}-{mon:02d}")
+        mon -= 1
+        if mon == 0:
+            mon, year = 12, year - 1
+    window.reverse()
+    # Acumulado até ao início da janela
+    cash = mbway = bank = 0.0
+    for month in sorted(deltas):
+        if month >= window[0]:
+            continue
+        row = deltas[month]
+        cash += row["cash"]
+        mbway += row["mbway"]
+        bank += row["bank"]
+    out = []
+    for month in window:
+        row = deltas.get(month, {"cash": 0.0, "mbway": 0.0, "bank": 0.0})
+        cash = round(cash + row["cash"], 2)
+        mbway = round(mbway + row["mbway"], 2)
+        bank = round(bank + row["bank"], 2)
+        out.append({
+            "month": month,
+            "label": _month_label_pt(month) + (" (em curso)" if month == current else ""),
+            "cash": cash,
+            "mbway": mbway,
+            "bank_deposits": bank,
+            "bank": round(mbway + bank, 2),
+            "total": round(cash + mbway + bank, 2),
+            "movement": round(row["cash"] + row["mbway"] + row["bank"], 2),
+        })
+    return out
+
+
+async def _lagarto_monthly_balance_lines(include_bank: bool = True) -> list:
+    """Bloco do Lagarto com o saldo de caixa/banco no fim de cada um dos últimos meses."""
+    rows = await _monthly_balances(6)
+    if not rows:
+        return []
+    lines = ["SALDOS NO FIM DE CADA MÊS (acumulado real da app — podes dizer estes valores):"]
+    for r in rows:
+        line = f"- {r['label']}: caixa {r['cash']:.2f} €"
+        if include_bank:
+            line += (
+                f" · MBWay {r['mbway']:.2f} € · banco (depósitos/movimentos) {r['bank_deposits']:.2f} €"
+                f" · banco total {r['bank']:.2f} € · total caixa+banco {r['total']:.2f} €"
+            )
+        line += f" · movimento do mês {r['movement']:+.2f} €"
+        lines.append(line)
+    lines.append(
+        "SALDOS MENSAIS: responde com estes valores quando perguntarem pelo saldo de caixa ou de banco de "
+        "um mês (outubro, novembro, dezembro, …). O saldo de um mês é o acumulado até ao fim desse mês, não "
+        "só o movimento desse mês. Nunca digas que não tens saldos mensais — tens aqui os últimos 6 meses."
+    )
+    return lines
+
+
 async def _lagarto_staff_context(user: Optional[dict] = None) -> str:
     """Retrato completo do POS para o Lagarto Amarelo: produtos e stock, vendas,
     caixa e banco, pendentes do balcão, mesas abertas, fichas temporárias e dívidas."""
@@ -10863,6 +10997,7 @@ async def _lagarto_staff_context(user: Optional[dict] = None) -> str:
         lines.append(f"- Total em caixa + banco: {float(balances['total_balance']):.2f} €")
     else:
         lines.append("- Banco: estes valores são reservados à direção/tesouraria; diz isso se te perguntarem.")
+    lines += await _lagarto_monthly_balance_lines(include_bank=can_see_bank)
     lines.append(f"- Bar está {'ABERTO' if bar.get('open') else 'FECHADO'}.")
     if bar.get("open") and bar.get("opening_cash_declared") is not None:
         lines.append(
