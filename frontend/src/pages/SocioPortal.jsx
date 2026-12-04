@@ -1617,11 +1617,11 @@ export default function SocioPortal() {
           )}
         </div>
 
-        {/* Controlo diário de gastos e receitas — área reservada ao sócio 88 */}
-        {canUsePersonalLedger && <SocioDespesas />}
-
         {/* Consumos entre sócios: deixar pago / delegar pagamento (abaixo do histórico) */}
         <SocioGifts me={c} onNotify={loadNotifications} />
+
+        {/* Controlo diário de gastos e receitas — área reservada ao sócio 88 (último bloco) */}
+        {canUsePersonalLedger && <SocioDespesas />}
       </main>
 
       {showPoints && (

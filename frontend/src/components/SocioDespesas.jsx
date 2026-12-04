@@ -196,8 +196,6 @@ export default function SocioDespesas() {
         </div>
       </div>
 
-      <SocioGastosChart items={items} />
-
       <form onSubmit={submit} className="bg-slate-950/60 border border-slate-800 rounded-lg p-4 mb-4" data-testid="socio-expenses-form">
         {editingId && (
           <div
@@ -353,6 +351,10 @@ export default function SocioDespesas() {
           })}
         </div>
       )}
+
+      <div className="mt-4">
+        <SocioGastosChart items={items} />
+      </div>
     </div>
   );
 }
