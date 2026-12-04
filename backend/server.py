@@ -5045,6 +5045,39 @@ async def socio_add_expense(body: SocioExpenseIn, socio: dict = Depends(get_curr
     return doc
 
 
+@api_router.put("/socio/expenses/{expense_id}")
+async def socio_update_expense(expense_id: str, body: SocioExpenseIn, socio: dict = Depends(get_current_socio)):
+    """Edita um movimento do controlo pessoal (só do próprio sócio)."""
+    _require_personal_ledger(socio)
+    existing = await db.socio_expenses.find_one({"id": expense_id, "client_id": socio["id"]}, {"_id": 0})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Movimento não encontrado")
+    kind = (body.kind or "gasto").strip().lower()
+    if kind not in ("gasto", "receita"):
+        raise HTTPException(status_code=400, detail="Tipo inválido")
+    description = (body.description or "").strip()
+    if not description:
+        raise HTTPException(status_code=400, detail="Indica o consumo/descrição")
+    amount = round(float(body.amount or 0), 2)
+    if amount <= 0:
+        raise HTTPException(status_code=400, detail="Valor inválido")
+    date = (body.date or "").strip() or existing.get("date") or _lisbon_today()
+    try:
+        datetime.strptime(date, "%Y-%m-%d")
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Data inválida")
+    update = {
+        "kind": kind,
+        "description": description,
+        "place": (body.place or "").strip() or None,
+        "amount": amount,
+        "date": date,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    await db.socio_expenses.update_one({"id": expense_id, "client_id": socio["id"]}, {"$set": update})
+    return {**existing, **update}
+
+
 @api_router.delete("/socio/expenses/{expense_id}")
 async def socio_delete_expense(expense_id: str, socio: dict = Depends(get_current_socio)):
     _require_personal_ledger(socio)

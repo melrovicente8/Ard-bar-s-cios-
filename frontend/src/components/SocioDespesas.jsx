@@ -4,12 +4,16 @@ import {
   Wallet,
   Plus,
   Trash,
+  PencilSimple,
+  Check,
+  X,
   Storefront,
   ArrowUpRight,
   ArrowDownRight,
   CalendarBlank,
 } from "@phosphor-icons/react";
 import { toast } from "sonner";
+import SocioGastosChart from "./SocioGastosChart";
 
 const todayISO = () => {
   const d = new Date();
@@ -30,6 +34,7 @@ export default function SocioDespesas() {
   const [carryOver, setCarryOver] = useState(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState({ kind: "gasto", description: "", place: "", amount: "", date: todayISO() });
 
   const load = async (m = month) => {
@@ -80,17 +85,21 @@ export default function SocioDespesas() {
     if (!form.description.trim()) return toast.error("Indica o consumo/descrição");
     if (!amount || amount <= 0) return toast.error("Valor inválido");
     setSaving(true);
+    const payload = {
+      kind: form.kind,
+      description: form.description.trim(),
+      place: form.place.trim() || null,
+      amount,
+      date: form.date || todayISO(),
+    };
     try {
-      await api.post("/socio/expenses", {
-        kind: form.kind,
-        description: form.description.trim(),
-        place: form.place.trim() || null,
-        amount,
-        date: form.date || todayISO(),
-      });
+      if (editingId) await api.put(`/socio/expenses/${editingId}`, payload);
+      else await api.post("/socio/expenses", payload);
+      const label = form.kind === "receita" ? "Receita" : "Gasto";
+      toast.success(editingId ? `${label} atualizada` : `${label} registado`);
+      setEditingId(null);
       setForm((f) => ({ ...f, description: "", place: "", amount: "" }));
-      toast.success(form.kind === "receita" ? "Receita registada" : "Gasto registado");
-      if ((form.date || todayISO()).slice(0, 7) !== month) setMonth((form.date || todayISO()).slice(0, 7));
+      if (payload.date.slice(0, 7) !== month) setMonth(payload.date.slice(0, 7));
       else await load();
     } catch (err) {
       toast.error(formatApiErrorDetail(err.response?.data?.detail));
@@ -99,11 +108,30 @@ export default function SocioDespesas() {
     }
   };
 
+  const startEdit = (it) => {
+    setEditingId(it.id);
+    setForm({
+      kind: it.kind,
+      description: it.description || "",
+      place: it.place || "",
+      amount: String(it.amount ?? "").replace(".", ","),
+      date: it.date || todayISO(),
+    });
+    const card = document.getElementById("socio-expenses-card");
+    if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  const cancelEdit = () => {
+    setEditingId(null);
+    setForm((f) => ({ ...f, description: "", place: "", amount: "" }));
+  };
+
   const remove = async (it) => {
     if (!window.confirm(`Apagar ${it.kind === "receita" ? "a receita" : "o gasto"} de ${euro(it.amount)}?`)) return;
     try {
       await api.delete(`/socio/expenses/${it.id}`);
       setItems((list) => list.filter((x) => x.id !== it.id));
+      if (editingId === it.id) cancelEdit();
       toast.success("Movimento apagado");
     } catch (e) {
       toast.error(formatApiErrorDetail(e.response?.data?.detail));
@@ -132,7 +160,10 @@ export default function SocioDespesas() {
             type="month"
             data-testid="socio-expenses-month"
             value={month}
-            onChange={(e) => setMonth(e.target.value || currentMonth())}
+            onChange={(e) => {
+              setEditingId(null);
+              setMonth(e.target.value || currentMonth());
+            }}
             className="bg-slate-950 border border-slate-800 rounded-lg px-2 py-1.5 text-slate-200 text-xs"
           />
         </label>
@@ -165,7 +196,25 @@ export default function SocioDespesas() {
         </div>
       </div>
 
+      <SocioGastosChart items={items} />
+
       <form onSubmit={submit} className="bg-slate-950/60 border border-slate-800 rounded-lg p-4 mb-4" data-testid="socio-expenses-form">
+        {editingId && (
+          <div
+            className="flex items-center justify-between gap-2 mb-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2"
+            data-testid="socio-expenses-editing"
+          >
+            <span className="text-xs text-amber-200">A editar movimento</span>
+            <button
+              type="button"
+              onClick={cancelEdit}
+              data-testid="socio-expenses-cancel-edit"
+              className="text-xs font-bold text-amber-300 flex items-center gap-1 hover:text-amber-200"
+            >
+              <X size={12} weight="bold" /> Cancelar
+            </button>
+          </div>
+        )}
         <div className="inline-flex rounded-lg border border-slate-800 bg-slate-950 p-1 mb-3" data-testid="socio-expenses-kind">
           {[
             { v: "gasto", l: "Gasto", icon: ArrowDownRight, cls: "bg-rose-500 text-slate-950" },
@@ -226,7 +275,8 @@ export default function SocioDespesas() {
                 isReceita ? "bg-emerald-500 hover:bg-emerald-400 text-slate-950" : "bg-amber-500 hover:bg-amber-400 text-slate-950"
               }`}
             >
-              <Plus size={15} weight="bold" /> Adicionar
+              {editingId ? <Check size={15} weight="bold" /> : <Plus size={15} weight="bold" />}
+              {editingId ? "Guardar" : "Adicionar"}
             </button>
           </div>
         </div>
@@ -261,7 +311,7 @@ export default function SocioDespesas() {
                         data-testid={`socio-expenses-item-${it.id}`}
                         className={`flex items-center gap-3 px-3 py-2 rounded-lg border ${
                           rec ? "bg-emerald-500/5 border-emerald-500/10" : "bg-rose-500/5 border-rose-500/10"
-                        }`}
+                        } ${editingId === it.id ? "ring-1 ring-amber-500/60" : ""}`}
                       >
                         {rec ? (
                           <ArrowUpRight size={15} weight="bold" className="text-emerald-400 shrink-0" />
@@ -276,6 +326,15 @@ export default function SocioDespesas() {
                           {rec ? "+" : "−"}
                           {euro(it.amount)}
                         </div>
+                        <button
+                          type="button"
+                          data-testid={`socio-expenses-edit-${it.id}`}
+                          onClick={() => startEdit(it)}
+                          title="Editar movimento"
+                          className="p-1.5 rounded-md text-slate-500 hover:text-amber-300 hover:bg-amber-500/10"
+                        >
+                          <PencilSimple size={14} weight="bold" />
+                        </button>
                         <button
                           type="button"
                           data-testid={`socio-expenses-del-${it.id}`}
