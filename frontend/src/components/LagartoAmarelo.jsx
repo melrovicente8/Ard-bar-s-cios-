@@ -32,6 +32,7 @@ const ACTION_LABEL = {
   product: { icon: Package, label: "Produto novo" },
   tutor: { icon: User, label: "Correção de ficha" },
   quota: { icon: Coins, label: "Regularização de cotas" },
+  quota_bill: { icon: Receipt, label: "Lançamento de cotas" },
 };
 
 export default function LagartoAmarelo({ scope = "staff" }) {
@@ -103,7 +104,9 @@ export default function LagartoAmarelo({ scope = "staff" }) {
                           ? "\n\n✅ Confirmado — tutor atualizado na ficha."
                           : m.action.type === "quota"
                             ? "\n\n✅ Confirmado — cotas marcadas como pagas."
-                            : "\n\n✅ Confirmado — o pedido entrou na fila do balcão."
+                            : m.action.type === "quota_bill"
+                              ? "\n\n✅ Confirmado — cotas lançadas na conta corrente."
+                              : "\n\n✅ Confirmado — o pedido entrou na fila do balcão."
                     : "\n\n🗑️ Cancelado. Não foi registado nada."),
               }
             : m

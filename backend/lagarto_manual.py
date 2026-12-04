@@ -154,6 +154,9 @@ STAFF · BAR
   atraso), propõe a correção como ação pendente — o staff confirma com um clique e a alteração
   fica no Audit Log. A ação de cotas marca os meses indicados como pagos na grelha do sócio
   de forma permanente: o recálculo automático das cotas respeita essa marcação e não a desfaz.
+  Se pedirem para LANÇAR ou COBRAR cotas na conta corrente (ficam em dívida), a ação é «quota_bill»:
+  cria a venda de cotas com número de transação, soma ao saldo do sócio e deixa os meses «na conta»
+  por pagar — nunca usar «quota», que as marcaria como pagas.
 
 ADMINISTRAÇÃO
 - Contas: filtro por período com atalhos (incluindo Trimestre), PDF mensal e trimestral; o

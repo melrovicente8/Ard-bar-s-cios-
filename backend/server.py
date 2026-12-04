@@ -10574,7 +10574,12 @@ LAGARTO_STAFF_ACTION_PROMPT = (
     '- "price": alterar o preço de venda de um produto que JÁ existe. {"type":"price","product":"nome exato","price":2.5}\n'
     '- "product": criar produto novo (só se o produto ainda não existir). {"type":"product","name":"...","price":1.5,"quantity":24,"category":"Bebida"}\n'
     '- "tutor": corrigir o tutor (titular do agregado familiar) de um menor. {"type":"tutor","client":"nº de sócio ou nome do menor","tutor":"nº de sócio ou nome do tutor"}\n'
-    '- "quota": regularizar cotas mensais de um sócio (marcar como pagas). {"type":"quota","client":"nº de sócio ou nome","year":2026,"months":"all" ou [1,2,3],"method":"numerário|MBWay|pontos"}\n'
+    '- "quota": regularizar cotas mensais de um sócio (marcar como PAGAS, porque ele já pagou). {"type":"quota","client":"nº de sócio ou nome","year":2026,"months":"all" ou [1,2,3],"method":"numerário|MBWay|pontos"}\n'
+    '- "quota_bill": LANÇAR/COBRAR cotas mensais na CONTA CORRENTE do sócio (ficam em dívida, por pagar). {"type":"quota_bill","client":"nº de sócio ou nome","year":2026,"months":"all" ou [1,2,3]}\n'
+    "Cotas em conta corrente vs. cotas pagas: quando pedirem para LANÇAR, COBRAR, PÔR ou PASSAR as "
+    "cotas (de um mês, de um período ou «as que faltam») na CONTA CORRENTE do sócio, usa SEMPRE "
+    "\"quota_bill\" — nunca \"quota\", que marca os meses como pagos. A ação \"quota\" só se aplica "
+    "quando disserem que o sócio JÁ pagou ou pedirem explicitamente para marcar como pagas/regularizar.\n"
     "Se o utilizador disser que um dado da ficha está errado — por exemplo o tutor de um menor — NÃO "
     "respondas que não tens acesso a alterar dados nem mandes fazê-lo no painel: propõe a ação «tutor» "
     "com o menor e o novo tutor; fica pendente e o staff confirma com um clique.\n"
@@ -11296,7 +11301,8 @@ async def _lagarto_quota_lines() -> list:
         "dados (meses em falta, valor, se é honorário ou se não tem nenhum registo de cotas). Se a ficha "
         "estiver errada (ex.: o sócio já pagou), NÃO mandes o utilizador abrir a ficha nem regularizar a "
         "grelha à mão: propõe a ação «quota» com o sócio, o ano e os meses — fica pendente e o staff "
-        "confirma com um clique."
+        "confirma com um clique. Se pedirem para LANÇAR ou COBRAR cotas na conta corrente, propõe "
+        "«quota_bill» (nunca «quota», que as marcaria como pagas)."
     )
     return lines
 
@@ -11656,6 +11662,57 @@ async def _lagarto_prepare_action(action: dict, user: dict) -> dict:
             f"Marcar cotas como pagas: {who} · {year} · "
             f"{', '.join(MONTHS_PT[m-1] for m in months)} · {total:.2f} € ({method})"
         )
+    elif kind == "quota_bill":
+        if (user.get("role") or "") not in ("admin", "tesoureiro", "presidente"):
+            raise HTTPException(status_code=403, detail="Só a direção/tesouraria pode lançar cotas")
+        client = await _lagarto_resolve_client(action.get("client"))
+        if not client:
+            raise HTTPException(status_code=400, detail="Não encontrei esse sócio. Indica o nº de sócio.")
+        if not (client.get("is_member") or client.get("member_number")):
+            raise HTTPException(status_code=400, detail="Essa ficha não é de sócio")
+        try:
+            year = int(action.get("year") or datetime.now(timezone.utc).year)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="Ano inválido")
+        docs = await db.quotas.find({"client_id": client["id"]}, {"_id": 0}).to_list(400)
+        taken_months = {
+            int(d.get("month"))
+            for d in docs
+            if int(d.get("year") or 0) == year and d.get("status") in ("paid", "billed") and not d.get("reversed")
+        }
+        raw_months = action.get("months")
+        if raw_months in (None, "", "all", "todas", "todos"):
+            now = datetime.now(timezone.utc)
+            last_month = 12 if year < now.year else (now.month - 1 if year == now.year else 0)
+            months = [m for m in range(1, last_month + 1) if m not in taken_months]
+        else:
+            if not isinstance(raw_months, list):
+                raw_months = [raw_months]
+            months = []
+            for m in raw_months:
+                try:
+                    mi = int(str(m).strip())
+                except (TypeError, ValueError):
+                    continue
+                if 1 <= mi <= 12 and mi not in taken_months and mi not in months:
+                    months.append(mi)
+            months.sort()
+        if not months:
+            raise HTTPException(status_code=400, detail="Essas cotas já estão lançadas na conta ou pagas")
+        unit = _quota_amount(client)
+        total = round(unit * len(months), 2)
+        payload = {
+            "client_id": client["id"], "client_name": client.get("name"),
+            "client_member_number": client.get("member_number"),
+            "year": year, "months": months, "amount": total,
+        }
+        who = f"{client.get('name') or '—'}" + (
+            f" (nº {client.get('member_number')})" if client.get("member_number") else ""
+        )
+        summary = (
+            f"Lançar cotas na conta corrente: {who} · {year} · "
+            f"{', '.join(MONTHS_PT[m-1] for m in months)} · {total:.2f} € (fica em dívida)"
+        )
     elif kind == "product":
         name = str(action.get("name") or "").strip()
         if not name:
@@ -11815,6 +11872,62 @@ async def confirm_lagarto_action(action_id: str, user: dict = Depends(get_curren
             ),
         )
         result.update({"client_id": client["id"], "year": year, "months": months})
+    elif action["type"] == "quota_bill":
+        client = await db.clients.find_one({"id": payload["client_id"]}, {"_id": 0})
+        if not client:
+            raise HTTPException(status_code=404, detail="Cliente não encontrado")
+        year = int(payload["year"])
+        months = [int(m) for m in payload.get("months") or []]
+        if not months:
+            raise HTTPException(status_code=400, detail="Sem meses para lançar")
+        unit = round(float(payload.get("amount") or 0) / len(months), 2)
+        total = round(unit * len(months), 2)
+        sale_id = str(uuid.uuid4())
+        tx_no = await _next_tx_number()
+        items = [{
+            "product_id": f"quota-{year}-{m:02d}",
+            "product_name": f"Cota {MONTHS_PT[m-1]}/{year}",
+            "unit_price": unit,
+            "quantity": 1,
+            "subtotal": unit,
+        } for m in months]
+        await db.sales.insert_one({
+            "id": sale_id,
+            "tx_number": tx_no,
+            "client_id": client["id"],
+            "client_name": client.get("name"),
+            "items": items,
+            "total": total,
+            "points_earned": 0,
+            "is_member_at_sale": True,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "user_email": user["email"],
+            "source": "quota",
+            "requested_via": "lagarto",
+            "requested_by_name": action.get("created_by_name"),
+        })
+        await db.clients.update_one({"id": client["id"]}, {"$inc": {"balance": total, "total_spent": total}})
+        billed_at = datetime.now(timezone.utc).isoformat()
+        for m in months:
+            await db.quotas.update_one(
+                {"client_id": client["id"], "year": year, "month": m},
+                {"$set": {
+                    "client_id": client["id"], "year": year, "month": m,
+                    "status": "billed", "amount": unit, "billed_at": billed_at,
+                    "sale_id": sale_id, "user_email": user["email"], "source": "lagarto",
+                }, "$unset": {"reversed": "", "manual_paid": "", "paid_at": "", "reversed_at": "", "reversed_by": ""}},
+                upsert=True,
+            )
+        await _audit(
+            "lagarto_quota_bill", user["email"], entity="client", entity_id=client["id"], tx_number=tx_no,
+            after={"year": year, "months": months, "amount": total, "sale_id": sale_id},
+            summary=(
+                f"Lagarto: {len(months)} cota(s) de {year} lançadas na conta corrente · "
+                f"{client.get('name')} · {total:.2f} € · tx #{tx_no}"
+            ),
+        )
+        result.update({"client_id": client["id"], "year": year, "months": months,
+                       "sale_id": sale_id, "tx_number": tx_no, "total": total})
     elif action["type"] == "product":
         pid = str(uuid.uuid4())
         await db.products.insert_one({
