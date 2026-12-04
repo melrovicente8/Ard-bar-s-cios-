@@ -3473,6 +3473,9 @@ async def _sync_quota_paid_status(client_id: str):
             pool = 0.0
     existing = await db.quotas.find({"client_id": client_id}, {"_id": 0}).to_list(100)
     reversed_keys = {(q["year"], q["month"]) for q in existing if q.get("reversed")}
+    # Meses regularizados manualmente (ex.: pelo Lagarto Amarelo) mantêm-se pagos:
+    # não têm pagamento associado, por isso este recálculo não os pode reverter.
+    manual_keys = {(q["year"], q["month"]) for q in existing if q.get("manual_paid")}
     client_doc = await db.clients.find_one({"id": client_id}, {"_id": 0, "quota_monthly_value": 1, "is_honorary": 1, "honorary_annual_value": 1})
     for s in sales:
         year, months = _quota_months_from_sale(s)
@@ -3484,7 +3487,7 @@ async def _sync_quota_paid_status(client_id: str):
             for it in (s.get("items") or [])
         }
         for m in months:
-            if (year, m) in reversed_keys:
+            if (year, m) in reversed_keys or (year, m) in manual_keys:
                 continue
             patch = {
                 "client_id": client_id, "year": year, "month": m,
@@ -3633,7 +3636,7 @@ async def pay_quotas(body: QuotaPayIn, user: dict = Depends(get_current_user)):
                 "billed_at": datetime.now(timezone.utc).isoformat(),
                 "sale_id": sale_id,
                 "user_email": user["email"],
-            }, "$unset": {"reversed": ""}},
+            }, "$unset": {"reversed": "", "manual_paid": ""}},
             upsert=True,
         )
     await _audit("quota_bill", user["email"], entity="client", entity_id=body.client_id, summary=f"Cotas {body.year} ({', '.join(MONTHS_PT[m-1] for m in body.months)}) lançadas na conta corrente · {total:.2f} € · tx #{tx_no}")
@@ -5642,7 +5645,7 @@ async def _apply_mbway_confirm(mb: dict, user: dict) -> dict:
                     "billed_at": datetime.now(timezone.utc).isoformat(),
                     "sale_id": sale_id,
                     "user_email": user["email"],
-                }, "$unset": {"reversed": ""}},
+                }, "$unset": {"reversed": "", "manual_paid": ""}},
                 upsert=True,
             )
         result = {"sale_id": sale_id, "sale_tx_number": tx_no}
@@ -5697,7 +5700,7 @@ async def _revert_mbway_confirm(mb: dict, user: dict):
                 for m in months:
                     await db.quotas.update_one(
                         {"client_id": mb["client_id"], "year": year, "month": m},
-                        {"$set": {"status": "open"}, "$unset": {"sale_id": "", "reversed": ""}},
+                        {"$set": {"status": "open"}, "$unset": {"sale_id": "", "reversed": "", "manual_paid": ""}},
                     )
             await _audit("mbway_quota_revert", user["email"], entity="mbway", entity_id=mb["id"], summary=f"Venda de cotas #{sale.get('tx_number', '—')} revertida · {mb.get('client_name', '—')}")
     else:
@@ -11797,6 +11800,8 @@ async def confirm_lagarto_action(action_id: str, user: dict = Depends(get_curren
                     "status": "paid", "amount": unit, "paid_at": now_iso,
                     "paid_method": payload.get("method") or "numerário",
                     "user_email": user["email"], "source": "lagarto",
+                    # marca a regularização manual para o recálculo automático não a desfazer
+                    "manual_paid": True,
                 }, "$unset": {"reversed": ""}},
                 upsert=True,
             )

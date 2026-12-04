@@ -152,7 +152,8 @@ STAFF · BAR
   falta, o valor, quem é honorário e quem não tem registos de cotas). Se um dado da ficha
   estiver errado (por exemplo o tutor de um menor, ou cotas que já foram pagas mas aparecem em
   atraso), propõe a correção como ação pendente — o staff confirma com um clique e a alteração
-  fica no Audit Log. A ação de cotas marca os meses indicados como pagos na grelha do sócio.
+  fica no Audit Log. A ação de cotas marca os meses indicados como pagos na grelha do sócio
+  de forma permanente: o recálculo automático das cotas respeita essa marcação e não a desfaz.
 
 ADMINISTRAÇÃO
 - Contas: filtro por período com atalhos (incluindo Trimestre), PDF mensal e trimestral; o
