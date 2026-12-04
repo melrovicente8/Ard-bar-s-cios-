@@ -12,7 +12,7 @@ export default function SocioGastosChart({ items }) {
   const { data, total } = useMemo(() => {
     const map = new Map();
     items
-      .filter((it) => it.kind !== "receita")
+      .filter((it) => it.kind !== "receita" && it.kind !== "transferencia")
       .forEach((it) => {
         const key = (it.place || "").trim() || "Sem local";
         map.set(key, (map.get(key) || 0) + (Number(it.amount) || 0));

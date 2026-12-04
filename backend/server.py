@@ -4988,21 +4988,64 @@ def _lisbon_today() -> str:
 
 
 class SocioExpenseIn(BaseModel):
-    kind: str = "gasto"  # gasto | receita
-    account: Optional[str] = "carteira"  # carteira | banco
-    description: str
+    kind: str = "gasto"  # gasto | receita | transferencia
+    account: Optional[str] = "carteira"  # carteira | banco (destino numa transferência)
+    from_account: Optional[str] = None  # origem de uma transferência
+    description: str = ""
     place: Optional[str] = None
     amount: float
     date: Optional[str] = None
 
 
 EXPENSE_ACCOUNTS = ("carteira", "banco")
+EXPENSE_KINDS = ("gasto", "receita", "transferencia")
 
 
 def _expense_account(value) -> str:
     """Conta do movimento; documentos antigos (sem o campo) contam como banco."""
     acc = str(value or "").strip().lower()
     return acc if acc in EXPENSE_ACCOUNTS else "banco"
+
+
+def _expense_transfer_label(from_account: str, account: str) -> str:
+    return "Levantamento do banco" if (from_account, account) == ("banco", "carteira") else "Depósito no banco"
+
+
+def _expense_fields(body: "SocioExpenseIn", existing: Optional[dict] = None) -> dict:
+    """Valida e normaliza um movimento: gasto, receita ou transferência entre contas."""
+    existing = existing or {}
+    kind = (body.kind or existing.get("kind") or "gasto").strip().lower()
+    if kind not in EXPENSE_KINDS:
+        raise HTTPException(status_code=400, detail="Tipo inválido")
+    amount = round(float(body.amount or 0), 2)
+    if amount <= 0:
+        raise HTTPException(status_code=400, detail="Valor inválido")
+    date = (body.date or "").strip() or existing.get("date") or _lisbon_today()
+    try:
+        datetime.strptime(date, "%Y-%m-%d")
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Data inválida")
+    description = (body.description or "").strip()
+    account = _expense_account(body.account if (body.account or "").strip() else existing.get("account"))
+    from_account = None
+    if kind == "transferencia":
+        from_account = _expense_account(
+            body.from_account if (body.from_account or "").strip() else existing.get("from_account")
+        )
+        if from_account == account:
+            raise HTTPException(status_code=400, detail="Escolhe contas diferentes")
+        description = description or _expense_transfer_label(from_account, account)
+    elif not description:
+        raise HTTPException(status_code=400, detail="Indica o consumo/descrição")
+    return {
+        "kind": kind,
+        "account": account,
+        "from_account": from_account,
+        "description": description,
+        "place": (body.place or "").strip() or None,
+        "amount": amount,
+        "date": date,
+    }
 
 
 @api_router.get("/socio/expenses")
@@ -5017,6 +5060,8 @@ async def socio_list_expenses(month: Optional[str] = None, socio: dict = Depends
         async for it in db.socio_expenses.find(
             {"client_id": socio["id"], "date": {"$lt": f"{month}-01"}}, {"_id": 0, "kind": 1, "amount": 1}
         ):
+            if it.get("kind") == "transferencia":
+                continue  # transferência entre contas não é receita nem gasto
             value = float(it.get("amount") or 0)
             carry_over += value if it.get("kind") == "receita" else -value
     items = await db.socio_expenses.find(q, {"_id": 0}).sort([("date", -1), ("created_at", -1)]).to_list(2000)
@@ -5025,8 +5070,16 @@ async def socio_list_expenses(month: Optional[str] = None, socio: dict = Depends
     acc_q: dict = {"client_id": socio["id"]}
     if month:
         acc_q["date"] = {"$lte": f"{month}-31"}
-    async for it in db.socio_expenses.find(acc_q, {"_id": 0, "kind": 1, "amount": 1, "account": 1}):
+    async for it in db.socio_expenses.find(acc_q, {"_id": 0, "kind": 1, "amount": 1, "account": 1, "from_account": 1}):
         value = float(it.get("amount") or 0)
+        if it.get("kind") == "transferencia":
+            src = _expense_account(it.get("from_account"))
+            dst = _expense_account(it.get("account"))
+            if src == dst:
+                continue
+            accounts[src] -= value
+            accounts[dst] += value
+            continue
         if it.get("kind") != "receita":
             value = -value
         accounts[_expense_account(it.get("account"))] += value
@@ -5041,29 +5094,10 @@ async def socio_list_expenses(month: Optional[str] = None, socio: dict = Depends
 @api_router.post("/socio/expenses")
 async def socio_add_expense(body: SocioExpenseIn, socio: dict = Depends(get_current_socio)):
     _require_personal_ledger(socio)
-    kind = (body.kind or "gasto").strip().lower()
-    if kind not in ("gasto", "receita"):
-        raise HTTPException(status_code=400, detail="Tipo inválido")
-    description = (body.description or "").strip()
-    if not description:
-        raise HTTPException(status_code=400, detail="Indica o consumo/descrição")
-    amount = round(float(body.amount or 0), 2)
-    if amount <= 0:
-        raise HTTPException(status_code=400, detail="Valor inválido")
-    date = (body.date or "").strip() or _lisbon_today()
-    try:
-        datetime.strptime(date, "%Y-%m-%d")
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Data inválida")
     doc = {
         "id": str(uuid.uuid4()),
         "client_id": socio["id"],
-        "kind": kind,
-        "account": _expense_account(body.account),
-        "description": description,
-        "place": (body.place or "").strip() or None,
-        "amount": amount,
-        "date": date,
+        **_expense_fields(body),
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
     await db.socio_expenses.insert_one(dict(doc))
@@ -5078,27 +5112,8 @@ async def socio_update_expense(expense_id: str, body: SocioExpenseIn, socio: dic
     existing = await db.socio_expenses.find_one({"id": expense_id, "client_id": socio["id"]}, {"_id": 0})
     if not existing:
         raise HTTPException(status_code=404, detail="Movimento não encontrado")
-    kind = (body.kind or "gasto").strip().lower()
-    if kind not in ("gasto", "receita"):
-        raise HTTPException(status_code=400, detail="Tipo inválido")
-    description = (body.description or "").strip()
-    if not description:
-        raise HTTPException(status_code=400, detail="Indica o consumo/descrição")
-    amount = round(float(body.amount or 0), 2)
-    if amount <= 0:
-        raise HTTPException(status_code=400, detail="Valor inválido")
-    date = (body.date or "").strip() or existing.get("date") or _lisbon_today()
-    try:
-        datetime.strptime(date, "%Y-%m-%d")
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Data inválida")
     update = {
-        "kind": kind,
-        "account": _expense_account(body.account if (body.account or "").strip() else existing.get("account")),
-        "description": description,
-        "place": (body.place or "").strip() or None,
-        "amount": amount,
-        "date": date,
+        **_expense_fields(body, existing),
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
     await db.socio_expenses.update_one({"id": expense_id, "client_id": socio["id"]}, {"$set": update})

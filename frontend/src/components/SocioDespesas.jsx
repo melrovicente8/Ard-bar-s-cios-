@@ -10,6 +10,7 @@ import {
   Storefront,
   ArrowUpRight,
   ArrowDownRight,
+  ArrowsLeftRight,
   CalendarBlank,
   Bank,
 } from "@phosphor-icons/react";
@@ -37,7 +38,15 @@ export default function SocioDespesas() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [editingId, setEditingId] = useState(null);
-  const [form, setForm] = useState({ kind: "gasto", account: "carteira", description: "", place: "", amount: "", date: todayISO() });
+  const [form, setForm] = useState({
+    kind: "gasto",
+    account: "carteira",
+    from_account: "banco",
+    description: "",
+    place: "",
+    amount: "",
+    date: todayISO(),
+  });
 
   const load = async (m = month) => {
     setLoading(true);
@@ -65,6 +74,7 @@ export default function SocioDespesas() {
     () =>
       items.reduce(
         (acc, it) => {
+          if (it.kind === "transferencia") return acc; // mexe só entre contas
           if (it.kind === "receita") acc.income += Number(it.amount) || 0;
           else acc.expense += Number(it.amount) || 0;
           return acc;
@@ -85,13 +95,15 @@ export default function SocioDespesas() {
 
   const submit = async (e) => {
     e.preventDefault();
+    const isTransfer = form.kind === "transferencia";
     const amount = Number(String(form.amount).replace(",", "."));
-    if (!form.description.trim()) return toast.error("Indica o consumo/descrição");
+    if (!isTransfer && !form.description.trim()) return toast.error("Indica o consumo/descrição");
     if (!amount || amount <= 0) return toast.error("Valor inválido");
     setSaving(true);
     const payload = {
       kind: form.kind,
       account: form.account,
+      from_account: isTransfer ? form.from_account : null,
       description: form.description.trim(),
       place: form.place.trim() || null,
       amount,
@@ -100,8 +112,9 @@ export default function SocioDespesas() {
     try {
       if (editingId) await api.put(`/socio/expenses/${editingId}`, payload);
       else await api.post("/socio/expenses", payload);
-      const label = form.kind === "receita" ? "Receita" : "Gasto";
-      toast.success(editingId ? `${label} atualizada` : `${label} registado`);
+      const label = isTransfer ? "Transferência" : form.kind === "receita" ? "Receita" : "Gasto";
+      const fem = isTransfer || form.kind === "receita";
+      toast.success(editingId ? `${label} ${fem ? "atualizada" : "atualizado"}` : `${label} ${fem ? "registada" : "registado"}`);
       setEditingId(null);
       setForm((f) => ({ ...f, description: "", place: "", amount: "" }));
       if (payload.date.slice(0, 7) !== month) setMonth(payload.date.slice(0, 7));
@@ -116,8 +129,9 @@ export default function SocioDespesas() {
   const startEdit = (it) => {
     setEditingId(it.id);
     setForm({
-      kind: it.kind,
+      kind: it.kind === "receita" || it.kind === "transferencia" ? it.kind : "gasto",
       account: it.account === "carteira" ? "carteira" : "banco",
+      from_account: it.from_account === "carteira" ? "carteira" : "banco",
       description: it.description || "",
       place: it.place || "",
       amount: String(it.amount ?? "").replace(".", ","),
@@ -132,8 +146,24 @@ export default function SocioDespesas() {
     setForm((f) => ({ ...f, description: "", place: "", amount: "" }));
   };
 
+  const startTransfer = (from, to) => {
+    setEditingId(null);
+    setForm((f) => ({
+      ...f,
+      kind: "transferencia",
+      from_account: from,
+      account: to,
+      description: "",
+      place: "",
+      amount: "",
+    }));
+    const el = document.querySelector('[data-testid="socio-expenses-amount"]');
+    if (el) el.focus();
+  };
+
   const remove = async (it) => {
-    if (!window.confirm(`Apagar ${it.kind === "receita" ? "a receita" : "o gasto"} de ${euro(it.amount)}?`)) return;
+    const what = it.kind === "receita" ? "a receita" : it.kind === "transferencia" ? "a transferência" : "o gasto";
+    if (!window.confirm(`Apagar ${what} de ${euro(it.amount)}?`)) return;
     try {
       await api.delete(`/socio/expenses/${it.id}`);
       setItems((list) => list.filter((x) => x.id !== it.id));
@@ -146,6 +176,7 @@ export default function SocioDespesas() {
   };
 
   const isReceita = form.kind === "receita";
+  const isTransfer = form.kind === "transferencia";
   const incomeTotal = carryOver + totals.income;
   const balance = incomeTotal - totals.expense;
 
@@ -239,6 +270,7 @@ export default function SocioDespesas() {
             {[
               { v: "gasto", l: "Gasto", icon: ArrowDownRight, cls: "bg-rose-500 text-slate-950" },
               { v: "receita", l: "Receita", icon: ArrowUpRight, cls: "bg-emerald-500 text-slate-950" },
+              { v: "transferencia", l: "Transferência", icon: ArrowsLeftRight, cls: "bg-sky-500 text-slate-950" },
             ].map((opt) => (
               <button
                 key={opt.v}
@@ -253,43 +285,87 @@ export default function SocioDespesas() {
               </button>
             ))}
           </div>
-          <div className="inline-flex rounded-lg border border-slate-800 bg-slate-950 p-1" data-testid="socio-expenses-account">
-            {[
-              { v: "carteira", l: "Carteira", icon: Wallet },
-              { v: "banco", l: "Banco", icon: Bank },
-            ].map((opt) => (
-              <button
-                key={opt.v}
-                type="button"
-                data-testid={`socio-expenses-account-${opt.v}`}
-                onClick={() => setForm((f) => ({ ...f, account: opt.v }))}
-                className={`px-3 py-1.5 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors ${
-                  form.account === opt.v ? "bg-slate-200 text-slate-950" : "text-slate-400 hover:text-white"
-                }`}
-              >
-                <opt.icon size={13} weight="bold" /> {opt.l}
-              </button>
-            ))}
+          {isTransfer ? (
+            <div className="inline-flex rounded-lg border border-slate-800 bg-slate-950 p-1" data-testid="socio-expenses-direction">
+              {[
+                { from: "banco", to: "carteira", l: "Banco → Carteira", icon: ArrowDownRight },
+                { from: "carteira", to: "banco", l: "Carteira → Banco", icon: ArrowUpRight },
+              ].map((opt) => {
+                const active = form.from_account === opt.from && form.account === opt.to;
+                return (
+                  <button
+                    key={opt.from}
+                    type="button"
+                    data-testid={`socio-expenses-direction-${opt.from}`}
+                    onClick={() => setForm((f) => ({ ...f, from_account: opt.from, account: opt.to }))}
+                    className={`px-3 py-1.5 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors ${
+                      active ? "bg-sky-500 text-slate-950" : "text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    <opt.icon size={13} weight="bold" /> {opt.l}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="inline-flex rounded-lg border border-slate-800 bg-slate-950 p-1" data-testid="socio-expenses-account">
+              {[
+                { v: "carteira", l: "Carteira", icon: Wallet },
+                { v: "banco", l: "Banco", icon: Bank },
+              ].map((opt) => (
+                <button
+                  key={opt.v}
+                  type="button"
+                  data-testid={`socio-expenses-account-${opt.v}`}
+                  onClick={() => setForm((f) => ({ ...f, account: opt.v }))}
+                  className={`px-3 py-1.5 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors ${
+                    form.account === opt.v ? "bg-slate-200 text-slate-950" : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  <opt.icon size={13} weight="bold" /> {opt.l}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-2 ml-auto">
+            <button
+              type="button"
+              data-testid="socio-expenses-withdraw"
+              onClick={() => startTransfer("banco", "carteira")}
+              className="px-2.5 py-1.5 rounded-lg border border-sky-500/30 bg-sky-500/10 text-sky-300 text-xs font-bold flex items-center gap-1.5 hover:bg-sky-500/20"
+            >
+              <Bank size={13} weight="bold" /> Levantar do banco
+            </button>
+            <button
+              type="button"
+              data-testid="socio-expenses-deposit"
+              onClick={() => startTransfer("carteira", "banco")}
+              className="px-2.5 py-1.5 rounded-lg border border-sky-500/30 bg-sky-500/10 text-sky-300 text-xs font-bold flex items-center gap-1.5 hover:bg-sky-500/20"
+            >
+              <Wallet size={13} weight="bold" /> Depositar no banco
+            </button>
           </div>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
           <input
             data-testid="socio-expenses-description"
-            placeholder={isReceita ? "Origem da receita" : "O que consumiste"}
+            placeholder={isTransfer ? "Nota (opcional)" : isReceita ? "Origem da receita" : "O que consumiste"}
             value={form.description}
             onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
             className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-amber-500/40"
           />
-          <div className="relative">
-            <Storefront size={14} weight="duotone" className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
-            <input
-              data-testid="socio-expenses-place"
-              placeholder="Local"
-              value={form.place}
-              onChange={(e) => setForm((f) => ({ ...f, place: e.target.value }))}
-              className="w-full bg-slate-950 border border-slate-800 rounded-lg pl-8 pr-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-amber-500/40"
-            />
-          </div>
+          {!isTransfer && (
+            <div className="relative">
+              <Storefront size={14} weight="duotone" className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+              <input
+                data-testid="socio-expenses-place"
+                placeholder="Local"
+                value={form.place}
+                onChange={(e) => setForm((f) => ({ ...f, place: e.target.value }))}
+                className="w-full bg-slate-950 border border-slate-800 rounded-lg pl-8 pr-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+              />
+            </div>
+          )}
           <input
             data-testid="socio-expenses-amount"
             placeholder="Valor (€)"
@@ -311,7 +387,11 @@ export default function SocioDespesas() {
               data-testid="socio-expenses-add"
               disabled={saving}
               className={`px-3 py-2 rounded-lg font-bold text-sm flex items-center gap-1.5 disabled:opacity-50 ${
-                isReceita ? "bg-emerald-500 hover:bg-emerald-400 text-slate-950" : "bg-amber-500 hover:bg-amber-400 text-slate-950"
+                isTransfer
+                  ? "bg-sky-500 hover:bg-sky-400 text-slate-950"
+                  : isReceita
+                    ? "bg-emerald-500 hover:bg-emerald-400 text-slate-950"
+                    : "bg-amber-500 hover:bg-amber-400 text-slate-950"
               }`}
             >
               {editingId ? <Check size={15} weight="bold" /> : <Plus size={15} weight="bold" />}
@@ -330,8 +410,13 @@ export default function SocioDespesas() {
       ) : (
         <div className="space-y-4" data-testid="socio-expenses-list">
           {groups.map(([date, list]) => {
-            const gasto = list.filter((x) => x.kind !== "receita").reduce((s, x) => s + Number(x.amount || 0), 0);
+            const gasto = list
+              .filter((x) => x.kind !== "receita" && x.kind !== "transferencia")
+              .reduce((s, x) => s + Number(x.amount || 0), 0);
             const receita = list.filter((x) => x.kind === "receita").reduce((s, x) => s + Number(x.amount || 0), 0);
+            const transferido = list
+              .filter((x) => x.kind === "transferencia")
+              .reduce((s, x) => s + Number(x.amount || 0), 0);
             return (
               <div key={date} data-testid={`socio-expenses-day-${date}`}>
                 <div className="flex items-center justify-between text-[11px] uppercase tracking-[0.15em] text-slate-500 mb-1.5">
@@ -339,20 +424,32 @@ export default function SocioDespesas() {
                   <span>
                     {gasto > 0 && <span className="text-rose-300 normal-case mr-3">−{euro(gasto)}</span>}
                     {receita > 0 && <span className="text-emerald-300 normal-case">+{euro(receita)}</span>}
+                    {transferido > 0 && (
+                      <span className="text-sky-300 normal-case ml-3">⇄ {euro(transferido)}</span>
+                    )}
                   </span>
                 </div>
                 <ul className="space-y-1.5">
                   {list.map((it) => {
                     const rec = it.kind === "receita";
+                    const trans = it.kind === "transferencia";
+                    const fromLabel = it.from_account === "carteira" ? "Carteira" : "Banco";
+                    const toLabel = it.account === "carteira" ? "Carteira" : "Banco";
                     return (
                       <li
                         key={it.id}
                         data-testid={`socio-expenses-item-${it.id}`}
                         className={`flex items-center gap-3 px-3 py-2 rounded-lg border ${
-                          rec ? "bg-emerald-500/5 border-emerald-500/10" : "bg-rose-500/5 border-rose-500/10"
+                          trans
+                            ? "bg-sky-500/5 border-sky-500/10"
+                            : rec
+                              ? "bg-emerald-500/5 border-emerald-500/10"
+                              : "bg-rose-500/5 border-rose-500/10"
                         } ${editingId === it.id ? "ring-1 ring-amber-500/60" : ""}`}
                       >
-                        {rec ? (
+                        {trans ? (
+                          <ArrowsLeftRight size={15} weight="bold" className="text-sky-400 shrink-0" />
+                        ) : rec ? (
                           <ArrowUpRight size={15} weight="bold" className="text-emerald-400 shrink-0" />
                         ) : (
                           <ArrowDownRight size={15} weight="bold" className="text-rose-400 shrink-0" />
@@ -360,13 +457,19 @@ export default function SocioDespesas() {
                         <div className="flex-1 min-w-0">
                           <div className="text-sm text-slate-200 truncate">{it.description}</div>
                           <div className="text-[11px] text-slate-500 truncate">
-                            {it.place ? `${it.place} · ` : ""}
-                            {it.account === "carteira" ? "Carteira" : "Banco"}
+                            {trans
+                              ? `${fromLabel} → ${toLabel}`
+                              : `${it.place ? `${it.place} · ` : ""}${
+                                  it.account === "carteira" ? "Carteira" : "Banco"
+                                }`}
                           </div>
                         </div>
-                        <div className={`font-bold text-sm ${rec ? "text-emerald-300" : "text-rose-300"}`}>
-                          {rec ? "+" : "−"}
-                          {euro(it.amount)}
+                        <div
+                          className={`font-bold text-sm ${
+                            trans ? "text-sky-300" : rec ? "text-emerald-300" : "text-rose-300"
+                          }`}
+                        >
+                          {trans ? euro(it.amount) : `${rec ? "+" : "−"}${euro(it.amount)}`}
                         </div>
                         <button
                           type="button"
