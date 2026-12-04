@@ -10,6 +10,8 @@ import PresenceCalendar from "../components/PresenceCalendar";
 import BadgesGrid from "../components/BadgesGrid";
 import {
   ArrowLeft,
+  CaretLeft,
+  CaretRight,
   CurrencyEur,
   ShoppingBag,
   Receipt,
@@ -114,6 +116,25 @@ export default function ClienteFicha() {
   const [presences, setPresences] = useState(null);
   const [showBadges, setShowBadges] = useState(false);
   const [badges, setBadges] = useState(null);
+  // Lista ordenada por nome para navegar entre fichas (anterior / seguinte)
+  const [navList, setNavList] = useState([]);
+
+  useEffect(() => {
+    let alive = true;
+    api
+      .get("/clients")
+      .then(({ data }) => {
+        if (!alive) return;
+        const sorted = [...data].sort((a, b) =>
+          (a.name || "").localeCompare(b.name || "", "pt", { sensitivity: "base" })
+        );
+        setNavList(sorted.map((c) => ({ id: c.id, name: c.name })));
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const openBadges = async () => {
     setShowBadges(true);
@@ -703,23 +724,65 @@ export default function ClienteFicha() {
     ...payments.filter((p) => inRange(p.created_at)).map((p) => ({ type: "payment", date: p.created_at, ...p })),
   ].sort((a, b) => (a.date < b.date ? 1 : -1));
 
+  const navIndex = navList.findIndex((n) => n.id === id);
+  const prevClient = navIndex > 0 ? navList[navIndex - 1] : null;
+  const nextClient = navIndex >= 0 && navIndex < navList.length - 1 ? navList[navIndex + 1] : null;
+
   return (
     <div className="p-6 md:p-10 animate-in" data-testid="ficha-page">
-      <Link
-        to="/clientes"
-        className="inline-flex items-center gap-2 text-sm text-slate-400 hover:text-amber-400 mb-6"
-        data-testid="back-to-clientes"
-      >
-        <ArrowLeft size={16} /> Voltar
-      </Link>
-      <button
-        data-testid="ficha-refresh-btn"
-        onClick={load}
-        title="Atualizar dados"
-        className="inline-flex items-center gap-2 text-sm text-slate-400 hover:text-amber-400 mb-6 ml-3"
-      >
-        <ArrowClockwise size={16} /> Refresh
-      </button>
+      <div className="flex items-center gap-3 flex-wrap mb-6">
+        <Link
+          to="/clientes"
+          className="inline-flex items-center gap-2 text-sm text-slate-400 hover:text-amber-400"
+          data-testid="back-to-clientes"
+        >
+          <ArrowLeft size={16} /> Voltar
+        </Link>
+        <button
+          data-testid="ficha-refresh-btn"
+          onClick={load}
+          title="Atualizar dados"
+          className="inline-flex items-center gap-2 text-sm text-slate-400 hover:text-amber-400"
+        >
+          <ArrowClockwise size={16} /> Refresh
+        </button>
+        <div className="flex items-center gap-1 sm:ml-2" data-testid="ficha-nav">
+          {prevClient ? (
+            <Link
+              to={`/clientes/${prevClient.id}`}
+              data-testid="ficha-prev-btn"
+              title={`Anterior: ${prevClient.name}`}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-slate-800/60 text-slate-300 hover:bg-amber-500/15 hover:text-amber-300 transition-colors text-sm"
+            >
+              <CaretLeft size={14} weight="bold" /> Anterior
+            </Link>
+          ) : (
+            <span
+              data-testid="ficha-prev-btn"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-slate-800/30 text-slate-600 text-sm cursor-not-allowed"
+            >
+              <CaretLeft size={14} weight="bold" /> Anterior
+            </span>
+          )}
+          {nextClient ? (
+            <Link
+              to={`/clientes/${nextClient.id}`}
+              data-testid="ficha-next-btn"
+              title={`Seguinte: ${nextClient.name}`}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-slate-800/60 text-slate-300 hover:bg-amber-500/15 hover:text-amber-300 transition-colors text-sm"
+            >
+              Seguinte <CaretRight size={14} weight="bold" />
+            </Link>
+          ) : (
+            <span
+              data-testid="ficha-next-btn"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-slate-800/30 text-slate-600 text-sm cursor-not-allowed"
+            >
+              Seguinte <CaretRight size={14} weight="bold" />
+            </span>
+          )}
+        </div>
+      </div>
 
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
         <div className="flex items-center gap-4">

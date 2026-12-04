@@ -52,6 +52,9 @@ docker compose -f docker-compose.base44.yml up -d
 - **Clientes e Sócios** (`nav-clients`, `also: ["/rankings"]`) → `src/pages/Clientes.jsx` com os separadores Clientes e sócios · Tabela de Feitos · Adesão de sócios (`clientes-tabs`, estado no `?tab=`). A antiga página/rota `/rankings` (`nav-rankings`) foi absorvida: `/rankings` redireciona para `/clientes?tab=rankings` e a página `Rankings.jsx` é renderizada em modo `embedded` (sem padding próprio).
 
 
+## Ficha de cliente · navegação entre fichas
+- `ClienteFicha` mostra, ao lado de "Voltar"/"Refresh", as setas `ficha-prev-btn` / `ficha-next-btn` ("Anterior" / "Seguinte"). A ordem é a lista de `GET /api/clients` ordenada por **nome** (a mesma ordem por omissão de `/clientes`); nas pontas o botão fica desativado. São `Link` para `/clientes/{id}` (navegação SPA, sem recarregar a página).
+
 ## Página Direção (`/equipa`)
 - `src/pages/Equipa.jsx` (item de menu `nav-equipa`, etiqueta editável — o clube renomeou-a para "Direcção") gere os utilizadores de staff e, por baixo, renderiza `src/components/DirectionMembers.jsx`.
 - `DirectionMembers` lê `GET /api/clients` e mostra "Direção em funções" (`clients.direction_role`, inclui Assembleia Geral e Conselho Fiscal) e "Direções anteriores" (`clients.direction_history`, mandato mais recente primeiro). Cada sócio tem hiperligação para a ficha (`/clientes/{id}`).
