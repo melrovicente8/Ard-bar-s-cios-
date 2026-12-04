@@ -10554,6 +10554,10 @@ LAGARTO_STAFF_ACTION_PROMPT = (
     "Quantos sócios existem e quantos são menores está no bloco «SÓCIOS (total real)»: responde com esses "
     "números. A ficha não guarda o sexo/género, por isso não há contagem de homens e mulheres — diz isso "
     "com franqueza em vez de inventar.\n"
+    "Quem são os menores e os tutelados (com o nome do tutor), quem são os sócios honorários (com a quota "
+    "anual) e quem são os não sócios está nos blocos «MENORES E TUTELADOS», «SÓCIOS HONORÁRIOS» e «NÃO "
+    "SÓCIOS», com os nomes e números de sócio. Responde com esses nomes quando te perguntarem quem são. "
+    "NUNCA digas que não tens essa lista nem mandes o utilizador consultar a direção ou outro ecrã.\n"
     "Tens também o bloco «AUDITORIA» (últimas ações do Audit Log), «TRANSAÇÕES RECENTES» (vendas), "
     "«PAGAMENTOS RECENTES» e «DEVOLUÇÕES / ESTORNOS»: usa-os para responder sobre histórico, quem "
     "registou o quê e devoluções. NUNCA digas que não tens acesso ao Audit Log, às transações ou ao "
@@ -11134,39 +11138,87 @@ async def _lagarto_donation_lines() -> list:
     return lines
 
 
+def _lagarto_client_age(birthday) -> Optional[int]:
+    """Idade a partir de `birthday` (YYYY-MM-DD); None quando não há data válida."""
+    if not birthday:
+        return None
+    try:
+        bd = datetime.fromisoformat(str(birthday)[:10]).date()
+    except Exception:
+        return None
+    today = datetime.now(timezone.utc).date()
+    return today.year - bd.year - ((today.month, today.day) < (bd.month, bd.day))
+
+
 async def _lagarto_member_demographics_lines() -> list:
-    """Quantos sócios existem, quantos são menores e quantos são honorários."""
-    members = await db.clients.find(
-        {"is_member": True, "archived": {"$ne": True}, "is_temp": {"$ne": True}},
-        {"_id": 0, "id": 1, "is_minor": 1, "birthday": 1, "is_honorary": 1, "family_head_client_id": 1},
+    """Retrato nominal dos sócios: menores/tutelados (com tutor), honorários e não sócios."""
+    clients = await db.clients.find(
+        {"archived": {"$ne": True}, "is_temp": {"$ne": True}},
+        {"_id": 0, "id": 1, "name": 1, "member_number": 1, "is_member": 1, "is_minor": 1,
+         "birthday": 1, "is_honorary": 1, "honorary_annual_value": 1, "honorary_since": 1,
+         "family_head_client_id": 1, "balance": 1, "is_walkin": 1},
     ).to_list(5000)
+    # "Sócio" na app = tem quotas (is_member) ou já tem nº de sócio.
+    members = [c for c in clients if c.get("is_member") or c.get("member_number")]
     if not members:
         return ["SÓCIOS: ainda não há sócios registados."]
-    today = datetime.now(timezone.utc).date()
-    minors = 0
-    for m in members:
-        if m.get("is_minor") or m.get("family_head_client_id"):
-            minors += 1
-            continue
-        b = m.get("birthday")
-        if not b:
-            continue
-        try:
-            bd = datetime.fromisoformat(str(b)[:10]).date()
-            age = today.year - bd.year - ((today.month, today.day) < (bd.month, bd.day))
-            if age < 18:
-                minors += 1
-        except Exception:
-            continue
-    honorary = sum(1 for m in members if m.get("is_honorary"))
+    by_id = {c["id"]: c for c in clients if c.get("id")}
+    ages = {c.get("id"): _lagarto_client_age(c.get("birthday")) for c in clients}
+
+    def is_minor(c):
+        age = ages.get(c.get("id"))
+        return bool(c.get("is_minor")) or bool(c.get("family_head_client_id")) or (age is not None and age < 18)
+
+    def label(c):
+        num = c.get("member_number")
+        return f"{c.get('name') or '—'}" + (f" (nº {num})" if num else "")
+
+    minors = [c for c in clients if is_minor(c)]
+    minors_members = [c for c in members if is_minor(c)]
+    honorary = [c for c in clients if c.get("is_honorary")]
+    nonmembers = [
+        c for c in clients
+        if not c.get("is_member") and not c.get("member_number") and not c.get("is_walkin")
+    ]
     with_bday = sum(1 for m in members if m.get("birthday"))
-    return [
-        f"SÓCIOS (total real): {len(members)} sócio(s) · {len(members) - minors} maior(es) de idade · "
-        f"{minors} menor(es) · {honorary} honorário(s) · {with_bday} com data de nascimento registada.",
+    lines = [
+        f"SÓCIOS (total real): {len(members)} sócio(s) · {len(members) - len(minors_members)} sócio(s) "
+        f"maior(es) de idade · {len(minors)} menor(es) em fichas de menor/tutelado · "
+        f"{len(honorary)} honorário(s) · {with_bday} com data de nascimento registada.",
         "SÓCIOS: responde com estes números quando perguntarem quantos sócios temos e quantos são menores. "
         "A ficha do sócio NÃO guarda o sexo/género, por isso não existe contagem de homens e mulheres: diz isso "
         "com franqueza (é preciso registar o sexo na ficha para ter essa estatística) e não inventes a divisão.",
     ]
+    if minors:
+        lines.append("MENORES E TUTELADOS (lista nominal — responde com estes nomes):")
+        for c in minors:
+            age = ages.get(c.get("id"))
+            extra = f", {age} anos" if age is not None else ""
+            head = by_id.get(c.get("family_head_client_id") or "")
+            tutor = f" · tutor: {label(head)}" if head else " · sem tutor registado"
+            lines.append(f"- {label(c)}{extra}{tutor}")
+    else:
+        lines.append("MENORES E TUTELADOS: não há nenhum menor registado.")
+    if honorary:
+        lines.append("SÓCIOS HONORÁRIOS (lista nominal):")
+        for c in honorary:
+            value = float(c.get("honorary_annual_value") or 0)
+            fee = f"{value:.2f} €/ano" if value else "quota anual não definida"
+            since = f" · honorário desde {c.get('honorary_since')}" if c.get("honorary_since") else ""
+            lines.append(f"- {label(c)} · {fee}{since}")
+    else:
+        lines.append("SÓCIOS HONORÁRIOS: não há nenhum honorário registado.")
+    if nonmembers:
+        lines.append("NÃO SÓCIOS / CLIENTES SEM Nº DE SÓCIO (lista nominal):")
+        for c in nonmembers:
+            tag = " · menor tutelado" if is_minor(c) else ""
+            balance = float(c.get("balance") or 0)
+            if abs(balance) < 0.005:
+                balance = 0.0
+            lines.append(f"- {label(c)}{tag} · saldo {balance:.2f} €")
+    else:
+        lines.append("NÃO SÓCIOS: não há fichas de cliente sem nº de sócio.")
+    return lines
 
 
 async def _lagarto_staff_context(user: Optional[dict] = None) -> str:

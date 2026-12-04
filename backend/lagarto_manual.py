@@ -144,8 +144,10 @@ STAFF · BAR
   o saldo de caixa (e, para a direção/tesouraria, o de banco) no fim de cada um dos últimos
   meses e de cada um dos últimos 90 dias — responde a perguntas como "saldo de caixa a 5 de
   outubro" —, os donativos e gratificações registados (quem deu e quanto), o total de sócios
-  e quantos são menores (o sexo não é guardado na ficha, por isso não há divisão homens/mulheres)
-  e a lista dos parceiros locais configurados (ativos e inativos, com os pontos por cada 5 €).
+  e quantos são menores, e as listas nominais de menores/tutelados (com o nome do tutor), de
+  sócios honorários (com a quota anual) e de não sócios (fichas sem nº de sócio). O sexo não é
+  guardado na ficha, por isso não há divisão homens/mulheres. Tem também a lista dos parceiros
+  locais configurados (ativos e inativos, com os pontos por cada 5 €).
 
 ADMINISTRAÇÃO
 - Contas: filtro por período com atalhos (incluindo Trimestre), PDF mensal e trimestral; o
