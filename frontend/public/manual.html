@@ -477,6 +477,7 @@
     <li><strong>Saldos por mês</strong>: diz o saldo de caixa (e de banco, para a direção/tesouraria) no fim de cada um dos últimos seis meses — por exemplo "saldos de caixa em outubro, novembro e dezembro". O saldo de um mês é o acumulado até ao fim desse mês, não apenas o movimento desse mês.</li>
     <li><strong>Sócios por nome</strong>: identifica os menores e tutelados (com o nome do tutor), os sócios honorários (com a quota anual) e os não sócios (fichas sem nº de sócio), além do total de sócios e do número de menores.</li>
     <li><strong>Corrigir a ficha</strong>: se um dado estiver errado (por exemplo o tutor de um menor), pede-lhe a correção — propõe a alteração e o staff confirma com um clique. Fica registado no Audit Log.</li>
+    <li><strong>Cotas em atraso</strong>: sabe o estado real das cotas de cada sócio (em dia, por regularizar ou em dívida, com os meses e o valor em falta, e se é honorário). Pergunta-lhe o motivo e ele explica; se a ficha estiver errada (cotas já pagas ou honorário), pede "regulariza as cotas do sócio X" — ele propõe marcar os meses como pagos e o staff confirma com um clique (Audit Log: <code>lagarto_quota_paid</code>).</li>
     <li>As ações ficam <strong>pendentes</strong> e só correm quando o staff confirma (ou rejeita). Um pedido confirmado entra na fila de Pedidos de sócio.</li>
   </ul>
 

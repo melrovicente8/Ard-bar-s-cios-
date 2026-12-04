@@ -147,9 +147,12 @@ STAFF · BAR
   e quantos são menores, e as listas nominais de menores/tutelados (com o nome do tutor), de
   sócios honorários (com a quota anual) e de não sócios (fichas sem nº de sócio). O sexo não é
   guardado na ficha, por isso não há divisão homens/mulheres. Tem também a lista dos parceiros
-  locais configurados (ativos e inativos, com os pontos por cada 5 €). Se um dado da ficha
-  estiver errado (por exemplo o tutor de um menor), propõe a correção como ação pendente — o
-  staff confirma com um clique e a alteração fica no Audit Log.
+  locais configurados (ativos e inativos, com os pontos por cada 5 €). Tem ainda o estado real
+  das cotas de cada sócio (quantos estão em dia, por regularizar e em dívida, com os meses em
+  falta, o valor, quem é honorário e quem não tem registos de cotas). Se um dado da ficha
+  estiver errado (por exemplo o tutor de um menor, ou cotas que já foram pagas mas aparecem em
+  atraso), propõe a correção como ação pendente — o staff confirma com um clique e a alteração
+  fica no Audit Log. A ação de cotas marca os meses indicados como pagos na grelha do sócio.
 
 ADMINISTRAÇÃO
 - Contas: filtro por período com atalhos (incluindo Trimestre), PDF mensal e trimestral; o
