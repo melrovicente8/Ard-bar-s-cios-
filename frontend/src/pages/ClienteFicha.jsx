@@ -639,7 +639,9 @@ export default function ClienteFicha() {
     return <div className="p-12 text-slate-500">A carregar...</div>;
 
   const { client: c, sales, payments } = data;
-  const balance = c.balance || 0;
+  // Arredonda aos cêntimos: resíduos de vírgula flutuante (ex.: -3,55e-15)
+  // não devem aparecer como crédito a favor nem como dívida.
+  const balance = Number((c.balance || 0).toFixed(2));
   const debt = Math.max(balance, 0);
   const credit = Math.max(-balance, 0);
 
