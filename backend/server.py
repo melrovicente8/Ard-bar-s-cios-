@@ -4989,10 +4989,20 @@ def _lisbon_today() -> str:
 
 class SocioExpenseIn(BaseModel):
     kind: str = "gasto"  # gasto | receita
+    account: Optional[str] = "carteira"  # carteira | banco
     description: str
     place: Optional[str] = None
     amount: float
     date: Optional[str] = None
+
+
+EXPENSE_ACCOUNTS = ("carteira", "banco")
+
+
+def _expense_account(value) -> str:
+    """Conta do movimento; documentos antigos (sem o campo) contam como banco."""
+    acc = str(value or "").strip().lower()
+    return acc if acc in EXPENSE_ACCOUNTS else "banco"
 
 
 @api_router.get("/socio/expenses")
@@ -5010,7 +5020,22 @@ async def socio_list_expenses(month: Optional[str] = None, socio: dict = Depends
             value = float(it.get("amount") or 0)
             carry_over += value if it.get("kind") == "receita" else -value
     items = await db.socio_expenses.find(q, {"_id": 0}).sort([("date", -1), ("created_at", -1)]).to_list(2000)
-    return {"items": items, "month": month or "", "carry_over": round(carry_over, 2)}
+    # Saldo de cada conta (carteira / banco) até ao fim do mês pedido.
+    accounts = {"carteira": 0.0, "banco": 0.0}
+    acc_q: dict = {"client_id": socio["id"]}
+    if month:
+        acc_q["date"] = {"$lte": f"{month}-31"}
+    async for it in db.socio_expenses.find(acc_q, {"_id": 0, "kind": 1, "amount": 1, "account": 1}):
+        value = float(it.get("amount") or 0)
+        if it.get("kind") != "receita":
+            value = -value
+        accounts[_expense_account(it.get("account"))] += value
+    return {
+        "items": items,
+        "month": month or "",
+        "carry_over": round(carry_over, 2),
+        "accounts": {k: round(v, 2) for k, v in accounts.items()},
+    }
 
 
 @api_router.post("/socio/expenses")
@@ -5034,6 +5059,7 @@ async def socio_add_expense(body: SocioExpenseIn, socio: dict = Depends(get_curr
         "id": str(uuid.uuid4()),
         "client_id": socio["id"],
         "kind": kind,
+        "account": _expense_account(body.account),
         "description": description,
         "place": (body.place or "").strip() or None,
         "amount": amount,
@@ -5068,6 +5094,7 @@ async def socio_update_expense(expense_id: str, body: SocioExpenseIn, socio: dic
         raise HTTPException(status_code=400, detail="Data inválida")
     update = {
         "kind": kind,
+        "account": _expense_account(body.account if (body.account or "").strip() else existing.get("account")),
         "description": description,
         "place": (body.place or "").strip() or None,
         "amount": amount,

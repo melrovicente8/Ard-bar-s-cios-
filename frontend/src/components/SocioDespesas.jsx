@@ -11,6 +11,7 @@ import {
   ArrowUpRight,
   ArrowDownRight,
   CalendarBlank,
+  Bank,
 } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import SocioGastosChart from "./SocioGastosChart";
@@ -32,10 +33,11 @@ export default function SocioDespesas() {
   const [month, setMonth] = useState(currentMonth());
   const [items, setItems] = useState([]);
   const [carryOver, setCarryOver] = useState(0);
+  const [accounts, setAccounts] = useState({ carteira: 0, banco: 0 });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [editingId, setEditingId] = useState(null);
-  const [form, setForm] = useState({ kind: "gasto", description: "", place: "", amount: "", date: todayISO() });
+  const [form, setForm] = useState({ kind: "gasto", account: "carteira", description: "", place: "", amount: "", date: todayISO() });
 
   const load = async (m = month) => {
     setLoading(true);
@@ -43,10 +45,12 @@ export default function SocioDespesas() {
       const { data } = await api.get("/socio/expenses", { params: { month: m } });
       setItems(data.items || []);
       setCarryOver(Number(data.carry_over) || 0);
+      setAccounts({ carteira: Number(data.accounts?.carteira) || 0, banco: Number(data.accounts?.banco) || 0 });
     } catch (e) {
       toast.error(formatApiErrorDetail(e.response?.data?.detail));
       setItems([]);
       setCarryOver(0);
+      setAccounts({ carteira: 0, banco: 0 });
     } finally {
       setLoading(false);
     }
@@ -87,6 +91,7 @@ export default function SocioDespesas() {
     setSaving(true);
     const payload = {
       kind: form.kind,
+      account: form.account,
       description: form.description.trim(),
       place: form.place.trim() || null,
       amount,
@@ -112,6 +117,7 @@ export default function SocioDespesas() {
     setEditingId(it.id);
     setForm({
       kind: it.kind,
+      account: it.account === "carteira" ? "carteira" : "banco",
       description: it.description || "",
       place: it.place || "",
       amount: String(it.amount ?? "").replace(".", ","),
@@ -133,6 +139,7 @@ export default function SocioDespesas() {
       setItems((list) => list.filter((x) => x.id !== it.id));
       if (editingId === it.id) cancelEdit();
       toast.success("Movimento apagado");
+      await load();
     } catch (e) {
       toast.error(formatApiErrorDetail(e.response?.data?.detail));
     }
@@ -193,6 +200,20 @@ export default function SocioDespesas() {
           >
             {euro(balance)}
           </div>
+          <div className="mt-1 space-y-0.5 text-[10px] text-slate-400" data-testid="socio-expenses-saldo-accounts">
+            <div>
+              Carteira:{" "}
+              <span className="font-bold text-slate-200" data-testid="socio-expenses-saldo-carteira">
+                {euro(accounts.carteira)}
+              </span>
+            </div>
+            <div>
+              Banco:{" "}
+              <span className="font-bold text-slate-200" data-testid="socio-expenses-saldo-banco">
+                {euro(accounts.banco)}
+              </span>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -213,23 +234,43 @@ export default function SocioDespesas() {
             </button>
           </div>
         )}
-        <div className="inline-flex rounded-lg border border-slate-800 bg-slate-950 p-1 mb-3" data-testid="socio-expenses-kind">
-          {[
-            { v: "gasto", l: "Gasto", icon: ArrowDownRight, cls: "bg-rose-500 text-slate-950" },
-            { v: "receita", l: "Receita", icon: ArrowUpRight, cls: "bg-emerald-500 text-slate-950" },
-          ].map((opt) => (
-            <button
-              key={opt.v}
-              type="button"
-              data-testid={`socio-expenses-kind-${opt.v}`}
-              onClick={() => setForm((f) => ({ ...f, kind: opt.v }))}
-              className={`px-3 py-1.5 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors ${
-                form.kind === opt.v ? opt.cls : "text-slate-400 hover:text-white"
-              }`}
-            >
-              <opt.icon size={13} weight="bold" /> {opt.l}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2 mb-3">
+          <div className="inline-flex rounded-lg border border-slate-800 bg-slate-950 p-1" data-testid="socio-expenses-kind">
+            {[
+              { v: "gasto", l: "Gasto", icon: ArrowDownRight, cls: "bg-rose-500 text-slate-950" },
+              { v: "receita", l: "Receita", icon: ArrowUpRight, cls: "bg-emerald-500 text-slate-950" },
+            ].map((opt) => (
+              <button
+                key={opt.v}
+                type="button"
+                data-testid={`socio-expenses-kind-${opt.v}`}
+                onClick={() => setForm((f) => ({ ...f, kind: opt.v }))}
+                className={`px-3 py-1.5 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors ${
+                  form.kind === opt.v ? opt.cls : "text-slate-400 hover:text-white"
+                }`}
+              >
+                <opt.icon size={13} weight="bold" /> {opt.l}
+              </button>
+            ))}
+          </div>
+          <div className="inline-flex rounded-lg border border-slate-800 bg-slate-950 p-1" data-testid="socio-expenses-account">
+            {[
+              { v: "carteira", l: "Carteira", icon: Wallet },
+              { v: "banco", l: "Banco", icon: Bank },
+            ].map((opt) => (
+              <button
+                key={opt.v}
+                type="button"
+                data-testid={`socio-expenses-account-${opt.v}`}
+                onClick={() => setForm((f) => ({ ...f, account: opt.v }))}
+                className={`px-3 py-1.5 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors ${
+                  form.account === opt.v ? "bg-slate-200 text-slate-950" : "text-slate-400 hover:text-white"
+                }`}
+              >
+                <opt.icon size={13} weight="bold" /> {opt.l}
+              </button>
+            ))}
+          </div>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
           <input
@@ -318,7 +359,10 @@ export default function SocioDespesas() {
                         )}
                         <div className="flex-1 min-w-0">
                           <div className="text-sm text-slate-200 truncate">{it.description}</div>
-                          {it.place && <div className="text-[11px] text-slate-500 truncate">{it.place}</div>}
+                          <div className="text-[11px] text-slate-500 truncate">
+                            {it.place ? `${it.place} · ` : ""}
+                            {it.account === "carteira" ? "Carteira" : "Banco"}
+                          </div>
                         </div>
                         <div className={`font-bold text-sm ${rec ? "text-emerald-300" : "text-rose-300"}`}>
                           {rec ? "+" : "−"}
