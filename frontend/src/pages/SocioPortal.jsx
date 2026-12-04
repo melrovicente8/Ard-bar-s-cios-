@@ -37,6 +37,7 @@ import {
   Trash,
   CheckCircle,
   Trophy,
+  Wallet,
 } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import CommunityChat from "../components/CommunityChat";
@@ -50,6 +51,7 @@ import SocioBadges from "../components/SocioBadges";
 import SocioRodadaMista from "../components/SocioRodadaMista";
 import SocioRaffles from "../components/SocioRaffles";
 import SocioParceiros from "../components/SocioParceiros";
+import SocioDespesas from "../components/SocioDespesas";
 import ClubArchive from "../components/ClubArchive";
 import LagartoAmarelo from "../components/LagartoAmarelo";
 import { openQuarterlyDoc } from "../lib/quarterlyDoc";
@@ -258,6 +260,8 @@ export default function SocioPortal() {
 
   const { client: c, sales, payments, mbway, family } = data;
   const isMinor = !!(c.is_minor || c.family_head_client_id);
+  // Controlo diário de gastos e receitas — área reservada ao sócio 88
+  const canUsePersonalLedger = String(c.member_number || "").trim() === "88";
   // Épsilon: resíduos de vírgula flutuante (ex.: 4e-16) não são dívida
   const debt = (c.balance || 0) > 0.004 ? c.balance : 0;
 
@@ -1490,6 +1494,15 @@ export default function SocioPortal() {
               >
                 <Ticket size={13} weight="duotone" /> Comprar bilhete
               </button>
+              {canUsePersonalLedger && (
+                <button
+                  data-testid="socio-expenses-tab-btn"
+                  onClick={() => document.getElementById("socio-expenses-card")?.scrollIntoView({ behavior: "smooth", block: "start" })}
+                  className="text-xs px-3 py-1.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 flex items-center gap-1.5"
+                >
+                  <Wallet size={13} weight="duotone" /> Gastos
+                </button>
+              )}
               <a
                 href="/manual.html"
                 target="_blank"
@@ -1603,6 +1616,9 @@ export default function SocioPortal() {
             </ul>
           )}
         </div>
+
+        {/* Controlo diário de gastos e receitas — área reservada ao sócio 88 */}
+        {canUsePersonalLedger && <SocioDespesas />}
 
         {/* Consumos entre sócios: deixar pago / delegar pagamento (abaixo do histórico) */}
         <SocioGifts me={c} onNotify={loadNotifications} />

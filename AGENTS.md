@@ -214,3 +214,8 @@ docker compose -f docker-compose.base44.yml up -d
 ## Rodada Mista · toggle e modo fácil
 - O interruptor `rodada-app-toggle-vender` está no cartão **Mesa de grupo · Rodada Mista** em `/vender` (só admin), além do de `/clientes`; ambos usam `PUT /api/club/rodada-mista-settings`.
 - O modal `RodadaMista` abre em **Modo fácil** (`rodada-easy`): escolher quem paga + forma de pagamento → "Uma pessoa paga tudo" liquida todas as rodadas em aberto; "Dividir por todos" faz a divisão em partes iguais. "Escolher consumos um a um" abre o modo completo (`rodada-mode-toggle`).
+
+## Portal do sócio · Controlo diário de gastos e receitas (sócio 88)
+- Área pessoal exclusiva do **sócio nº 88** (`PERSONAL_LEDGER_MEMBERS = {"88"}` em `server.py`): o sócio regista o que consumiu (descrição), o **local** e o valor, e também **receitas**. É um registo pessoal em `db.socio_expenses` — não entra nas contas, vendas, caixa ou banco do clube.
+- Endpoints: `GET /api/socio/expenses?month=YYYY-MM`, `POST /api/socio/expenses` (`kind` `gasto`|`receita`, `description`, `place`, `amount`, `date`) e `DELETE /api/socio/expenses/{id}` (só movimentos do próprio). Qualquer outro sócio recebe **403** "Área reservada".
+- Frontend: `src/components/SocioDespesas.jsx` (`socio-expenses-card`, formulário `socio-expenses-form`, totais `socio-expenses-total-gastos|receitas|saldo`), renderizado no `SocioPortal` apenas quando `member_number === "88"`, com o atalho `socio-expenses-tab-btn` na barra do Histórico. Para dar acesso a outros sócios basta acrescentar o nº a `PERSONAL_LEDGER_MEMBERS`.

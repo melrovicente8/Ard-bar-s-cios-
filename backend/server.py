@@ -4966,6 +4966,87 @@ async def socio_points_history(socio: dict = Depends(get_current_socio)):
     spent = sum(-it["delta"] for it in items if it["delta"] < 0)
     return {"items": items, "earned": earned, "spent": spent}
 
+# ---------- Controlo pessoal de gastos e receitas (sócio 88) ----------
+PERSONAL_LEDGER_MEMBERS = {"88"}
+
+
+def _personal_ledger_allowed(socio: dict) -> bool:
+    return str(socio.get("member_number") or "").strip() in PERSONAL_LEDGER_MEMBERS
+
+
+def _require_personal_ledger(socio: dict):
+    if not _personal_ledger_allowed(socio):
+        raise HTTPException(status_code=403, detail="Área reservada")
+
+
+def _lisbon_today() -> str:
+    try:
+        from zoneinfo import ZoneInfo
+        return datetime.now(ZoneInfo("Europe/Lisbon")).date().isoformat()
+    except Exception:
+        return datetime.now(timezone.utc).date().isoformat()
+
+
+class SocioExpenseIn(BaseModel):
+    kind: str = "gasto"  # gasto | receita
+    description: str
+    place: Optional[str] = None
+    amount: float
+    date: Optional[str] = None
+
+
+@api_router.get("/socio/expenses")
+async def socio_list_expenses(month: Optional[str] = None, socio: dict = Depends(get_current_socio)):
+    """Movimentos do controlo diário do sócio (gastos e receitas pessoais)."""
+    _require_personal_ledger(socio)
+    q: dict = {"client_id": socio["id"]}
+    if month:
+        q["date"] = {"$regex": f"^{month}"}
+    items = await db.socio_expenses.find(q, {"_id": 0}).sort([("date", -1), ("created_at", -1)]).to_list(2000)
+    return {"items": items, "month": month or ""}
+
+
+@api_router.post("/socio/expenses")
+async def socio_add_expense(body: SocioExpenseIn, socio: dict = Depends(get_current_socio)):
+    _require_personal_ledger(socio)
+    kind = (body.kind or "gasto").strip().lower()
+    if kind not in ("gasto", "receita"):
+        raise HTTPException(status_code=400, detail="Tipo inválido")
+    description = (body.description or "").strip()
+    if not description:
+        raise HTTPException(status_code=400, detail="Indica o consumo/descrição")
+    amount = round(float(body.amount or 0), 2)
+    if amount <= 0:
+        raise HTTPException(status_code=400, detail="Valor inválido")
+    date = (body.date or "").strip() or _lisbon_today()
+    try:
+        datetime.strptime(date, "%Y-%m-%d")
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Data inválida")
+    doc = {
+        "id": str(uuid.uuid4()),
+        "client_id": socio["id"],
+        "kind": kind,
+        "description": description,
+        "place": (body.place or "").strip() or None,
+        "amount": amount,
+        "date": date,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    await db.socio_expenses.insert_one(dict(doc))
+    doc.pop("_id", None)
+    return doc
+
+
+@api_router.delete("/socio/expenses/{expense_id}")
+async def socio_delete_expense(expense_id: str, socio: dict = Depends(get_current_socio)):
+    _require_personal_ledger(socio)
+    res = await db.socio_expenses.delete_one({"id": expense_id, "client_id": socio["id"]})
+    if not res.deleted_count:
+        raise HTTPException(status_code=404, detail="Movimento não encontrado")
+    return {"ok": True}
+
+
 @api_router.get("/socio/quotas")
 async def socio_quotas(year: Optional[int] = None, socio: dict = Depends(get_current_socio)):
     if year is None:

@@ -1,0 +1,292 @@
+import React, { useEffect, useMemo, useState } from "react";
+import api, { euro, formatApiErrorDetail } from "../lib/api";
+import {
+  Wallet,
+  Plus,
+  Trash,
+  Storefront,
+  ArrowUpRight,
+  ArrowDownRight,
+  CalendarBlank,
+} from "@phosphor-icons/react";
+import { toast } from "sonner";
+
+const todayISO = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+const currentMonth = () => todayISO().slice(0, 7);
+
+const dayLabel = (d) =>
+  new Date(`${d}T12:00:00`).toLocaleDateString("pt-PT", { weekday: "long", day: "2-digit", month: "long" });
+
+/**
+ * Controlo diário de gastos e receitas do sócio (área reservada ao sócio 88).
+ * Cada movimento indica o consumo (descrição), o local e o valor.
+ */
+export default function SocioDespesas() {
+  const [month, setMonth] = useState(currentMonth());
+  const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState({ kind: "gasto", description: "", place: "", amount: "", date: todayISO() });
+
+  const load = async (m = month) => {
+    setLoading(true);
+    try {
+      const { data } = await api.get("/socio/expenses", { params: { month: m } });
+      setItems(data.items || []);
+    } catch (e) {
+      toast.error(formatApiErrorDetail(e.response?.data?.detail));
+      setItems([]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    load(month);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [month]);
+
+  const totals = useMemo(
+    () =>
+      items.reduce(
+        (acc, it) => {
+          if (it.kind === "receita") acc.income += Number(it.amount) || 0;
+          else acc.expense += Number(it.amount) || 0;
+          return acc;
+        },
+        { income: 0, expense: 0 }
+      ),
+    [items]
+  );
+
+  const groups = useMemo(() => {
+    const map = new Map();
+    items.forEach((it) => {
+      if (!map.has(it.date)) map.set(it.date, []);
+      map.get(it.date).push(it);
+    });
+    return [...map.entries()];
+  }, [items]);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    const amount = Number(String(form.amount).replace(",", "."));
+    if (!form.description.trim()) return toast.error("Indica o consumo/descrição");
+    if (!amount || amount <= 0) return toast.error("Valor inválido");
+    setSaving(true);
+    try {
+      await api.post("/socio/expenses", {
+        kind: form.kind,
+        description: form.description.trim(),
+        place: form.place.trim() || null,
+        amount,
+        date: form.date || todayISO(),
+      });
+      setForm((f) => ({ ...f, description: "", place: "", amount: "" }));
+      toast.success(form.kind === "receita" ? "Receita registada" : "Gasto registado");
+      if ((form.date || todayISO()).slice(0, 7) !== month) setMonth((form.date || todayISO()).slice(0, 7));
+      else await load();
+    } catch (err) {
+      toast.error(formatApiErrorDetail(err.response?.data?.detail));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const remove = async (it) => {
+    if (!window.confirm(`Apagar ${it.kind === "receita" ? "a receita" : "o gasto"} de ${euro(it.amount)}?`)) return;
+    try {
+      await api.delete(`/socio/expenses/${it.id}`);
+      setItems((list) => list.filter((x) => x.id !== it.id));
+      toast.success("Movimento apagado");
+    } catch (e) {
+      toast.error(formatApiErrorDetail(e.response?.data?.detail));
+    }
+  };
+
+  const isReceita = form.kind === "receita";
+  const balance = totals.income - totals.expense;
+
+  return (
+    <div
+      id="socio-expenses-card"
+      className="bg-slate-900/40 backdrop-blur-xl border border-slate-800 rounded-xl p-6"
+      data-testid="socio-expenses-card"
+    >
+      <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
+        <div className="flex items-center gap-2">
+          <Wallet size={20} weight="duotone" className="text-amber-500" />
+          <h3 className="font-outfit text-xl font-semibold">Gastos e receitas</h3>
+          <span className="text-[10px] uppercase tracking-[0.2em] text-slate-500">controlo diário</span>
+        </div>
+        <label className="flex items-center gap-2 text-xs text-slate-400">
+          <CalendarBlank size={14} weight="duotone" />
+          <input
+            type="month"
+            data-testid="socio-expenses-month"
+            value={month}
+            onChange={(e) => setMonth(e.target.value || currentMonth())}
+            className="bg-slate-950 border border-slate-800 rounded-lg px-2 py-1.5 text-slate-200 text-xs"
+          />
+        </label>
+      </div>
+
+      <div className="grid grid-cols-3 gap-2 mb-4">
+        <div className="bg-slate-950 border border-rose-500/20 rounded-lg p-3 text-center">
+          <div className="text-[10px] text-slate-500 uppercase tracking-wider">Gastos</div>
+          <div className="font-outfit text-xl font-bold text-rose-300" data-testid="socio-expenses-total-gastos">
+            {euro(totals.expense)}
+          </div>
+        </div>
+        <div className="bg-slate-950 border border-emerald-500/20 rounded-lg p-3 text-center">
+          <div className="text-[10px] text-slate-500 uppercase tracking-wider">Receitas</div>
+          <div className="font-outfit text-xl font-bold text-emerald-300" data-testid="socio-expenses-total-receitas">
+            {euro(totals.income)}
+          </div>
+        </div>
+        <div className="bg-slate-950 border border-amber-500/30 rounded-lg p-3 text-center">
+          <div className="text-[10px] text-amber-400/80 uppercase tracking-wider">Saldo</div>
+          <div
+            className={`font-outfit text-xl font-bold ${balance < 0 ? "text-rose-300" : "text-amber-300"}`}
+            data-testid="socio-expenses-total-saldo"
+          >
+            {euro(balance)}
+          </div>
+        </div>
+      </div>
+
+      <form onSubmit={submit} className="bg-slate-950/60 border border-slate-800 rounded-lg p-4 mb-4" data-testid="socio-expenses-form">
+        <div className="inline-flex rounded-lg border border-slate-800 bg-slate-950 p-1 mb-3" data-testid="socio-expenses-kind">
+          {[
+            { v: "gasto", l: "Gasto", icon: ArrowDownRight, cls: "bg-rose-500 text-slate-950" },
+            { v: "receita", l: "Receita", icon: ArrowUpRight, cls: "bg-emerald-500 text-slate-950" },
+          ].map((opt) => (
+            <button
+              key={opt.v}
+              type="button"
+              data-testid={`socio-expenses-kind-${opt.v}`}
+              onClick={() => setForm((f) => ({ ...f, kind: opt.v }))}
+              className={`px-3 py-1.5 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors ${
+                form.kind === opt.v ? opt.cls : "text-slate-400 hover:text-white"
+              }`}
+            >
+              <opt.icon size={13} weight="bold" /> {opt.l}
+            </button>
+          ))}
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+          <input
+            data-testid="socio-expenses-description"
+            placeholder={isReceita ? "Origem da receita" : "O que consumiste"}
+            value={form.description}
+            onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
+            className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+          />
+          <div className="relative">
+            <Storefront size={14} weight="duotone" className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+            <input
+              data-testid="socio-expenses-place"
+              placeholder="Local"
+              value={form.place}
+              onChange={(e) => setForm((f) => ({ ...f, place: e.target.value }))}
+              className="w-full bg-slate-950 border border-slate-800 rounded-lg pl-8 pr-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+            />
+          </div>
+          <input
+            data-testid="socio-expenses-amount"
+            placeholder="Valor (€)"
+            inputMode="decimal"
+            value={form.amount}
+            onChange={(e) => setForm((f) => ({ ...f, amount: e.target.value }))}
+            className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+          />
+          <div className="flex gap-2">
+            <input
+              type="date"
+              data-testid="socio-expenses-date"
+              value={form.date}
+              onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))}
+              className="flex-1 min-w-0 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+            />
+            <button
+              type="submit"
+              data-testid="socio-expenses-add"
+              disabled={saving}
+              className={`px-3 py-2 rounded-lg font-bold text-sm flex items-center gap-1.5 disabled:opacity-50 ${
+                isReceita ? "bg-emerald-500 hover:bg-emerald-400 text-slate-950" : "bg-amber-500 hover:bg-amber-400 text-slate-950"
+              }`}
+            >
+              <Plus size={15} weight="bold" /> Adicionar
+            </button>
+          </div>
+        </div>
+      </form>
+
+      {loading ? (
+        <div className="text-sm text-slate-500 py-6 text-center">A carregar…</div>
+      ) : groups.length === 0 ? (
+        <div className="text-sm text-slate-500 py-6 text-center" data-testid="socio-expenses-empty">
+          Sem movimentos neste mês.
+        </div>
+      ) : (
+        <div className="space-y-4" data-testid="socio-expenses-list">
+          {groups.map(([date, list]) => {
+            const gasto = list.filter((x) => x.kind !== "receita").reduce((s, x) => s + Number(x.amount || 0), 0);
+            const receita = list.filter((x) => x.kind === "receita").reduce((s, x) => s + Number(x.amount || 0), 0);
+            return (
+              <div key={date} data-testid={`socio-expenses-day-${date}`}>
+                <div className="flex items-center justify-between text-[11px] uppercase tracking-[0.15em] text-slate-500 mb-1.5">
+                  <span className="capitalize">{dayLabel(date)}</span>
+                  <span>
+                    {gasto > 0 && <span className="text-rose-300 normal-case mr-3">−{euro(gasto)}</span>}
+                    {receita > 0 && <span className="text-emerald-300 normal-case">+{euro(receita)}</span>}
+                  </span>
+                </div>
+                <ul className="space-y-1.5">
+                  {list.map((it) => {
+                    const rec = it.kind === "receita";
+                    return (
+                      <li
+                        key={it.id}
+                        data-testid={`socio-expenses-item-${it.id}`}
+                        className={`flex items-center gap-3 px-3 py-2 rounded-lg border ${
+                          rec ? "bg-emerald-500/5 border-emerald-500/10" : "bg-rose-500/5 border-rose-500/10"
+                        }`}
+                      >
+                        {rec ? (
+                          <ArrowUpRight size={15} weight="bold" className="text-emerald-400 shrink-0" />
+                        ) : (
+                          <ArrowDownRight size={15} weight="bold" className="text-rose-400 shrink-0" />
+                        )}
+                        <div className="flex-1 min-w-0">
+                          <div className="text-sm text-slate-200 truncate">{it.description}</div>
+                          {it.place && <div className="text-[11px] text-slate-500 truncate">{it.place}</div>}
+                        </div>
+                        <div className={`font-bold text-sm ${rec ? "text-emerald-300" : "text-rose-300"}`}>
+                          {rec ? "+" : "−"}
+                          {euro(it.amount)}
+                        </div>
+                        <button
+                          type="button"
+                          data-testid={`socio-expenses-del-${it.id}`}
+                          onClick={() => remove(it)}
+                          title="Apagar movimento"
+                          className="p-1.5 rounded-md text-slate-500 hover:text-rose-300 hover:bg-rose-500/10"
+                        >
+                          <Trash size={14} weight="bold" />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
