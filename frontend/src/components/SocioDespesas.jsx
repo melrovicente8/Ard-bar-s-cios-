@@ -27,6 +27,7 @@ const dayLabel = (d) =>
 export default function SocioDespesas() {
   const [month, setMonth] = useState(currentMonth());
   const [items, setItems] = useState([]);
+  const [carryOver, setCarryOver] = useState(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({ kind: "gasto", description: "", place: "", amount: "", date: todayISO() });
@@ -36,9 +37,11 @@ export default function SocioDespesas() {
     try {
       const { data } = await api.get("/socio/expenses", { params: { month: m } });
       setItems(data.items || []);
+      setCarryOver(Number(data.carry_over) || 0);
     } catch (e) {
       toast.error(formatApiErrorDetail(e.response?.data?.detail));
       setItems([]);
+      setCarryOver(0);
     } finally {
       setLoading(false);
     }
@@ -108,7 +111,8 @@ export default function SocioDespesas() {
   };
 
   const isReceita = form.kind === "receita";
-  const balance = totals.income - totals.expense;
+  const incomeTotal = carryOver + totals.income;
+  const balance = incomeTotal - totals.expense;
 
   return (
     <div
@@ -144,7 +148,10 @@ export default function SocioDespesas() {
         <div className="bg-slate-950 border border-emerald-500/20 rounded-lg p-3 text-center">
           <div className="text-[10px] text-slate-500 uppercase tracking-wider">Receitas</div>
           <div className="font-outfit text-xl font-bold text-emerald-300" data-testid="socio-expenses-total-receitas">
-            {euro(totals.income)}
+            {euro(incomeTotal)}
+          </div>
+          <div className="text-[10px] text-slate-500 mt-0.5" data-testid="socio-expenses-carry-over">
+            Transita do mês anterior: {euro(carryOver)}
           </div>
         </div>
         <div className="bg-slate-950 border border-amber-500/30 rounded-lg p-3 text-center">

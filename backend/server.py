@@ -5000,10 +5000,17 @@ async def socio_list_expenses(month: Optional[str] = None, socio: dict = Depends
     """Movimentos do controlo diário do sócio (gastos e receitas pessoais)."""
     _require_personal_ledger(socio)
     q: dict = {"client_id": socio["id"]}
+    carry_over = 0.0
     if month:
         q["date"] = {"$regex": f"^{month}"}
+        # Saldo acumulado até ao fim do mês anterior (transita para o mês pedido).
+        async for it in db.socio_expenses.find(
+            {"client_id": socio["id"], "date": {"$lt": f"{month}-01"}}, {"_id": 0, "kind": 1, "amount": 1}
+        ):
+            value = float(it.get("amount") or 0)
+            carry_over += value if it.get("kind") == "receita" else -value
     items = await db.socio_expenses.find(q, {"_id": 0}).sort([("date", -1), ("created_at", -1)]).to_list(2000)
-    return {"items": items, "month": month or ""}
+    return {"items": items, "month": month or "", "carry_over": round(carry_over, 2)}
 
 
 @api_router.post("/socio/expenses")
