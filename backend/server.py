@@ -10570,6 +10570,10 @@ LAGARTO_STAFF_ACTION_PROMPT = (
     '- "writeoff": baixa de stock. {"type":"writeoff","product":"nome","quantity":1,"reason":"perda|danificado|validade|outro","note":"descrição"}\n'
     '- "price": alterar o preço de venda de um produto que JÁ existe. {"type":"price","product":"nome exato","price":2.5}\n'
     '- "product": criar produto novo (só se o produto ainda não existir). {"type":"product","name":"...","price":1.5,"quantity":24,"category":"Bebida"}\n'
+    '- "tutor": corrigir o tutor (titular do agregado familiar) de um menor. {"type":"tutor","client":"nº de sócio ou nome do menor","tutor":"nº de sócio ou nome do tutor"}\n'
+    "Se o utilizador disser que um dado da ficha está errado — por exemplo o tutor de um menor — NÃO "
+    "respondas que não tens acesso a alterar dados nem mandes fazê-lo no painel: propõe a ação «tutor» "
+    "com o menor e o novo tutor; fica pendente e o staff confirma com um clique.\n"
     "Mudar o preço, o custo ou a margem de um produto da lista é SEMPRE a ação \"price\" com o nome "
     "exato que está no bloco «ESTADO ATUAL DO POS» — NUNCA uses \"product\" para um produto que já "
     "existe, porque isso duplicaria o artigo no POS. Usa \"product\" apenas para artigos que não estão "
@@ -11487,6 +11491,42 @@ async def _lagarto_prepare_action(action: dict, user: dict) -> dict:
         payload = {"product_id": prod["id"], "product_name": prod["name"],
                    "old_price": old_price, "price": new_price}
         summary = f"Alterar preço de {prod['name']}: {old_price:.2f} € → {new_price:.2f} €"
+    elif kind == "tutor":
+        if (user.get("role") or "") not in ("admin", "tesoureiro", "presidente"):
+            raise HTTPException(status_code=403, detail="Só a direção/tesouraria pode alterar a ficha de um menor")
+        client = await _lagarto_resolve_client(action.get("client"))
+        if not client:
+            raise HTTPException(status_code=400, detail="Não encontrei esse menor. Indica o nº de sócio.")
+        age = _lagarto_client_age(client.get("birthday"))
+        if not (client.get("is_minor") or client.get("family_head_client_id") or (age is not None and age < 18)):
+            raise HTTPException(status_code=400, detail="O tutor só se aplica a menores/tutelados")
+        tutor = await _lagarto_resolve_client(action.get("tutor"))
+        if not tutor:
+            raise HTTPException(status_code=400, detail="Não encontrei esse tutor. Indica o nº de sócio do tutor.")
+        if tutor["id"] == client["id"]:
+            raise HTTPException(status_code=400, detail="O tutor tem de ser outra pessoa")
+        if not tutor.get("is_member"):
+            raise HTTPException(status_code=400, detail="O tutor tem de ser um sócio titular")
+        previous = None
+        if client.get("family_head_client_id"):
+            previous = await db.clients.find_one(
+                {"id": client["family_head_client_id"]}, {"_id": 0, "id": 1, "name": 1, "member_number": 1}
+            )
+
+        def _person(c):
+            if not c:
+                return "sem tutor"
+            num = c.get("member_number")
+            return f"{c.get('name') or '—'}" + (f" (nº {num})" if num else "")
+
+        payload = {
+            "client_id": client["id"], "client_name": client.get("name"),
+            "tutor_id": tutor["id"], "tutor_name": tutor.get("name"),
+            "tutor_member_number": tutor.get("member_number"),
+            "previous_tutor_id": (previous or {}).get("id"),
+            "previous_tutor_name": (previous or {}).get("name"),
+        }
+        summary = f"Corrigir tutor de {_person(client)}: {_person(previous)} → {_person(tutor)}"
     elif kind == "product":
         name = str(action.get("name") or "").strip()
         if not name:
@@ -11597,6 +11637,22 @@ async def confirm_lagarto_action(action_id: str, user: dict = Depends(get_curren
                      before={"price": old_price}, after={"price": new_price},
                      summary=f"Lagarto: preço de {prod['name']} {old_price:.2f} € → {new_price:.2f} €")
         result.update({"product_id": prod["id"], "old_price": old_price, "price": new_price})
+    elif action["type"] == "tutor":
+        client = await db.clients.find_one({"id": payload["client_id"]}, {"_id": 0})
+        if not client:
+            raise HTTPException(status_code=404, detail="Cliente não encontrado")
+        tutor = await db.clients.find_one({"id": payload["tutor_id"]}, {"_id": 0})
+        if not tutor or not tutor.get("is_member"):
+            raise HTTPException(status_code=400, detail="O tutor tem de ser um sócio titular")
+        previous_tutor = client.get("family_head_client_id")
+        await db.clients.update_one(
+            {"id": client["id"]}, {"$set": {"family_head_client_id": tutor["id"]}}
+        )
+        await _audit("lagarto_client_tutor", user["email"], entity="client", entity_id=client["id"],
+                     before={"family_head_client_id": previous_tutor},
+                     after={"family_head_client_id": tutor["id"]},
+                     summary=f"Lagarto: tutor de {client.get('name')} → {tutor.get('name')}")
+        result.update({"client_id": client["id"], "tutor_id": tutor["id"]})
     elif action["type"] == "product":
         pid = str(uuid.uuid4())
         await db.products.insert_one({
