@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import api, { euro, formatApiErrorDetail } from "../lib/api";
-import { ClockCounterClockwise, Printer, FunnelSimple, MagnifyingGlass, DownloadSimple, X as XIcon } from "@phosphor-icons/react";
+import { ClockCounterClockwise, Printer, FunnelSimple, MagnifyingGlass, DownloadSimple, CaretDown, X as XIcon } from "@phosphor-icons/react";
 import { toast } from "sonner";
 
 const STATUS_LABEL = { paid: "Pago", partial: "Parcial", open: "Em aberto" };
@@ -81,7 +81,12 @@ const AUDIT_META = {
   simulation_create: ["Simulação de consumos", "pink"],
   simulation_clear: ["Simulação removida", "pink"],
   simulation_commit: ["Simulação efetivada", "green"],
+  ai_assistant_staff: ["Ai assistant staff", "gray"],
+  ai_assistant_socio: ["Ai assistant sócio", "gray"],
 };
+
+// Perguntas ao Lagarto Amarelo: não são operações do clube — ficam num bloco à parte
+const AUDIT_ASSISTANT = new Set(["ai_assistant_staff", "ai_assistant_socio"]);
 
 // Operações que a direção deve ver destacadas
 const AUDIT_SENSITIVE = new Set([
@@ -131,6 +136,11 @@ export default function Historico() {
   const [auditType, setAuditType] = useState("");
   const [auditSearch, setAuditSearch] = useState("");
   const [auditDetail, setAuditDetail] = useState(null);
+  const [showAssistant, setShowAssistant] = useState(false);
+  // Operações do clube numa lista; perguntas ao Lagarto Amarelo noutra, à parte
+  const auditOps = auditData.filter((e) => !AUDIT_ASSISTANT.has(e.type));
+  const auditAssistant = auditData.filter((e) => AUDIT_ASSISTANT.has(e.type));
+  const assistantOpen = showAssistant || AUDIT_ASSISTANT.has(auditType);
   const [users, setUsers] = useState([]);
   const [clients, setClients] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -290,7 +300,9 @@ export default function Historico() {
           <td class="right"><strong>${euro(s.total)}</strong></td>
         </tr>
       `).join("");
-      const auditRows = (Array.isArray(audit) ? audit : []).map((e) => {
+      // As perguntas ao Lagarto Amarelo não são operações — ficam fora da acta diária
+      const auditDay = (Array.isArray(audit) ? audit : []).filter((e) => !AUDIT_ASSISTANT.has(e.type));
+      const auditRows = auditDay.map((e) => {
         const sale = e.sale || e.before;
         const changes = e.changes || {};
         const detail = [
@@ -333,7 +345,7 @@ export default function Historico() {
   <div class="totals">
     <div class="card"><div class="lbl">Vendas do dia</div><div class="val">${sales.totals?.count ?? 0}</div></div>
     <div class="card"><div class="lbl">Total faturado</div><div class="val">${euro(sales.totals?.amount || 0)}</div></div>
-    <div class="card"><div class="lbl">Registos de auditoria</div><div class="val">${(Array.isArray(audit) ? audit : []).length}</div></div>
+    <div class="card"><div class="lbl">Registos de auditoria</div><div class="val">${auditDay.length}</div></div>
   </div>
   <h2>Transações do dia</h2>
   <table>
@@ -358,7 +370,7 @@ export default function Historico() {
     if (!auditData.length) return toast.error("Sem registos para imprimir");
     const w = window.open("", "_blank");
     if (!w) return toast.error("Permite popups");
-    const rows = auditData.map((e) => {
+    const rows = auditOps.map((e) => {
       const sale = e.sale || e.before;
       const changes = e.changes || {};
       const detail = [
@@ -369,6 +381,10 @@ export default function Historico() {
       ].filter(Boolean).join(" — ");
       return `<tr><td>${new Date(e.at).toLocaleString("pt-PT")}</td><td>${auditMeta(e.type).label}</td><td>${e.by}</td><td>${detail}</td></tr>`;
     }).join("");
+    // Perguntas ao Lagarto Amarelo ficam à parte, fora da tabela de operações
+    const assistantRows = auditAssistant.map((e) => (
+      `<tr><td>${new Date(e.at).toLocaleString("pt-PT")}</td><td>${e.by}</td><td>${e.summary || "—"}</td></tr>`
+    )).join("");
     w.document.write(`<!doctype html><html><head><meta charset="utf-8"/><title>Audit log</title>
 <style>
   body{font-family:Arial;color:#0f172a;margin:24px;font-size:12px}
@@ -386,9 +402,11 @@ export default function Historico() {
     <div class="brand">${salesData?.club_name || "ARD Nespereira"}</div>
     <div class="sub">AUDIT LOG · REGISTO DE OPERAÇÕES</div>
     <h1>Período: ${filters.from || "início"} → ${filters.to || "hoje"}</h1>
-    <div class="meta">${filters.user_email ? "Utilizador: <strong>" + filters.user_email + "</strong> · " : ""}${auditData.length} registos · Emitido em ${new Date().toLocaleString("pt-PT")}</div>
+    <div class="meta">${filters.user_email ? "Utilizador: <strong>" + filters.user_email + "</strong> · " : ""}${auditOps.length} registos${auditAssistant.length ? ` · ${auditAssistant.length} perguntas ao Lagarto (à parte)` : ""} · Emitido em ${new Date().toLocaleString("pt-PT")}</div>
   </header>
   <table><thead><tr><th>Data</th><th>Tipo</th><th>Utilizador</th><th>Detalhes</th></tr></thead><tbody>${rows}</tbody></table>
+  ${assistantRows ? `<h2 style="font-size:13px;margin-top:22px">🦎 Perguntas ao Lagarto Amarelo (assistente IA)</h2>
+  <table><thead><tr><th>Data</th><th>Utilizador</th><th>Pergunta</th></tr></thead><tbody>${assistantRows}</tbody></table>` : ""}
   <p style="margin-top:18px;text-align:center"><button onclick="window.print()">Imprimir</button></p>
   <script>setTimeout(()=>window.print(),300);</script>
 </body></html>`);
@@ -649,10 +667,15 @@ export default function Historico() {
             <div className="flex items-center gap-5 text-sm">
               <div>
                 <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-500">Registos</div>
-                <div data-testid="audit-count" className="font-outfit text-2xl font-bold text-slate-100">{auditData.length}</div>
+                <div data-testid="audit-count" className="font-outfit text-2xl font-bold text-slate-100">{auditOps.length}</div>
               </div>
               <div className="text-[11px] text-slate-500">
                 {filters.from || "início"} → {filters.to || "hoje"}{filters.user_email ? ` · ${filters.user_email}` : ""}
+                {auditAssistant.length > 0 && (
+                  <div data-testid="audit-assistant-count" className="text-[11px] text-slate-500">
+                    🦎 {auditAssistant.length} pergunta(s) ao Lagarto, à parte
+                  </div>
+                )}
               </div>
             </div>
             <div className="flex gap-2">
@@ -685,7 +708,7 @@ export default function Historico() {
                 </tr>
               </thead>
               <tbody>
-                {auditData.map((e) => {
+                {auditOps.map((e) => {
                   const meta = auditMeta(e.type);
                   const sensitive = AUDIT_SENSITIVE.has(e.type);
                   const sale = e.sale || e.before;
@@ -739,12 +762,69 @@ export default function Historico() {
                     </tr>
                   );
                 })}
-                {auditData.length === 0 && (
+                {auditOps.length === 0 && (
                   <tr><td colSpan={4} className="text-center text-slate-500 py-10">Sem registos</td></tr>
                 )}
               </tbody>
             </table>
           </div>
+        </div>
+      )}
+
+      {tab === "audit" && !loading && auditAssistant.length > 0 && (
+        <div
+          className="bg-slate-900/40 border border-slate-800 rounded-xl overflow-hidden mt-4"
+          data-testid="audit-assistant-block"
+        >
+          <button
+            type="button"
+            onClick={() => setShowAssistant((v) => !v)}
+            data-testid="audit-assistant-toggle"
+            className="w-full px-5 py-3 flex items-center gap-3 text-left hover:bg-slate-900/60"
+          >
+            <span className="text-base">🦎</span>
+            <span className="flex-1 min-w-0">
+              <span className="block text-sm font-bold text-slate-100">Perguntas ao Lagarto Amarelo (assistente IA)</span>
+              <span className="block text-[11px] text-slate-500">
+                Conversas com o assistente — à parte das operações do clube
+              </span>
+            </span>
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold border bg-slate-700/40 text-slate-300 border-slate-600/50">
+              {auditAssistant.length}
+            </span>
+            <CaretDown
+              size={14}
+              weight="bold"
+              className={`text-slate-400 transition-transform ${assistantOpen ? "rotate-180" : ""}`}
+            />
+          </button>
+          {assistantOpen && (
+            <div className="overflow-x-auto border-t border-slate-800/60">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="text-slate-500 text-xs uppercase tracking-wider bg-slate-950/40">
+                    <th className="px-5 py-2.5 font-medium">Data</th>
+                    <th className="px-5 py-2.5 font-medium">Utilizador</th>
+                    <th className="px-5 py-2.5 font-medium">Pergunta</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {auditAssistant.map((e) => (
+                    <tr
+                      key={e.id}
+                      data-testid={`audit-assistant-row-${e.id}`}
+                      onClick={() => setAuditDetail(e)}
+                      className="border-t border-slate-800/60 hover:bg-slate-900/60 cursor-pointer"
+                    >
+                      <td className="px-5 py-2 text-slate-400 text-xs whitespace-nowrap align-top">{new Date(e.at).toLocaleString("pt-PT")}</td>
+                      <td className="px-5 py-2 text-slate-300 text-xs font-mono align-top break-all">{e.by || "—"}</td>
+                      <td className="px-5 py-2 text-slate-300 text-xs align-top">{e.summary || "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
 
