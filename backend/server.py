@@ -10779,6 +10779,9 @@ LAGARTO_SOCIO_ACTION_PROMPT = (
     '"action":{"type":"order","items":[{"name":"nome do produto","quantity":2}],"note":"opcional"}}\n'
     "Usa apenas produtos da lista abaixo e nunca inventes quantidades. Se o sócio só estiver a fazer "
     "uma pergunta, responde em texto normal. Não aceites pedidos de álcool de menores.\n"
+    "Tens também acesso ao bloco «CONTROLO DIÁRIO DE GASTOS E RECEITAS» do próprio sócio: responde "
+    "com esses valores exatos quando ele perguntar pelos gastos, receitas, saldo do mês ou saldo da "
+    "carteira/cartão/banco dele — é um tema válido, nunca digas que não tens acesso.\n"
 )
 
 
@@ -11677,6 +11680,63 @@ async def _lagarto_staff_context(user: Optional[dict] = None) -> str:
     return "\n".join(lines)
 
 
+async def _lagarto_personal_ledger_lines(socio: dict) -> List[str]:
+    """Controlo diário de gastos e receitas do sócio (registo pessoal, fora das contas do clube)."""
+    if not _personal_ledger_allowed(socio):
+        return []
+    docs = await db.socio_expenses.find({"client_id": socio["id"]}, {"_id": 0}).to_list(5000)
+    today = _lisbon_today().isoformat()
+    month = today[:7]
+    accounts = {"carteira": 0.0, "banco": 0.0, "cartao": 0.0}
+    carry = income = spend = 0.0
+    by_place: dict = {}
+    for it in docs:
+        kind = it.get("kind") or "gasto"
+        value = float(it.get("amount") or 0)
+        if kind == "transferencia":
+            src, dst = _expense_account(it.get("from_account")), _expense_account(it.get("account"))
+            if src != dst:
+                accounts[src] -= value
+                accounts[dst] += value
+            continue
+        accounts[_expense_account(it.get("account"))] += value if kind == "receita" else -value
+        if str(it.get("date") or "") >= f"{month}-01":
+            if kind == "receita":
+                income += value
+            else:
+                spend += value
+                place = (it.get("place") or "Sem local").strip()
+                by_place[place] = by_place.get(place, 0.0) + value
+        else:
+            carry += value if kind == "receita" else -value
+    docs.sort(key=lambda d: (str(d.get("date") or ""), str(d.get("created_at") or "")), reverse=True)
+    lines = [
+        "\n--- CONTROLO DIÁRIO DE GASTOS E RECEITAS (registo pessoal do sócio; não entra nas contas do clube) ---",
+        f"Hoje {today} · mês {month} · contas: carteira {accounts['carteira']:.2f} € · "
+        f"cartão {accounts['cartao']:.2f} € · banco {accounts['banco']:.2f} €",
+        f"Mês {month}: receitas {carry + income:.2f} € (transita do mês anterior {carry:.2f} €) · "
+        f"gastos {spend:.2f} € · saldo {carry + income - spend:.2f} €",
+    ]
+    if by_place:
+        top = sorted(by_place.items(), key=lambda kv: -kv[1])[:8]
+        lines.append("Gastos do mês por local: " + " · ".join(f"{p} {v:.2f} €" for p, v in top))
+    if docs:
+        lines.append("Últimos movimentos (data · tipo · conta · descrição (local) · valor):")
+        for it in docs[:30]:
+            kind = it.get("kind") or "gasto"
+            value = float(it.get("amount") or 0)
+            if kind == "transferencia":
+                label = (f"transferência · {_expense_account(it.get('from_account'))} → "
+                         f"{_expense_account(it.get('account'))}")
+            else:
+                label = f"{kind} · {_expense_account(it.get('account'))}"
+            place = f" ({it['place']})" if it.get("place") else ""
+            lines.append(f"- {it.get('date')} · {label} · {it.get('description')}{place} · {value:.2f} €")
+    else:
+        lines.append("Ainda não há movimentos registados.")
+    return lines
+
+
 async def _lagarto_socio_context(socio: dict) -> str:
     prods = await db.products.find(
         {"unavailable": {"$ne": True}}, {"_id": 0, "name": 1, "price": 1, "quantity": 1}
@@ -11687,6 +11747,7 @@ async def _lagarto_socio_context(socio: dict) -> str:
         f"\nSócio: {socio.get('name')} · nº {socio.get('member_number')} · "
         f"saldo {float(socio.get('balance') or 0):.2f} € · pontos {int(socio.get('points') or 0)}"
     )
+    lines += await _lagarto_personal_ledger_lines(socio)
     return "\n".join(lines)
 
 
