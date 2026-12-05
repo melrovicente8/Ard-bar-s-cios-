@@ -4997,8 +4997,16 @@ class SocioExpenseIn(BaseModel):
     date: Optional[str] = None
 
 
-EXPENSE_ACCOUNTS = ("carteira", "banco")
+EXPENSE_ACCOUNTS = ("carteira", "banco", "cartao")
 EXPENSE_KINDS = ("gasto", "receita", "transferencia")
+EXPENSE_TRANSFER_LABELS = {
+    ("banco", "carteira"): "Levantamento do banco",
+    ("carteira", "banco"): "Depósito no banco",
+    ("banco", "cartao"): "Carregamento do cartão",
+    ("cartao", "banco"): "Do cartão para o banco",
+    ("carteira", "cartao"): "Carregamento do cartão",
+    ("cartao", "carteira"): "Do cartão para a carteira",
+}
 
 
 def _expense_account(value) -> str:
@@ -5008,7 +5016,7 @@ def _expense_account(value) -> str:
 
 
 def _expense_transfer_label(from_account: str, account: str) -> str:
-    return "Levantamento do banco" if (from_account, account) == ("banco", "carteira") else "Depósito no banco"
+    return EXPENSE_TRANSFER_LABELS.get((from_account, account), "Transferência entre contas")
 
 
 def _expense_fields(body: "SocioExpenseIn", existing: Optional[dict] = None) -> dict:
@@ -5066,7 +5074,7 @@ async def socio_list_expenses(month: Optional[str] = None, socio: dict = Depends
             carry_over += value if it.get("kind") == "receita" else -value
     items = await db.socio_expenses.find(q, {"_id": 0}).sort([("date", -1), ("created_at", -1)]).to_list(2000)
     # Saldo de cada conta (carteira / banco) até ao fim do mês pedido.
-    accounts = {"carteira": 0.0, "banco": 0.0}
+    accounts = {"carteira": 0.0, "banco": 0.0, "cartao": 0.0}
     acc_q: dict = {"client_id": socio["id"]}
     if month:
         acc_q["date"] = {"$lte": f"{month}-31"}

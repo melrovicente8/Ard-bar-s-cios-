@@ -13,6 +13,7 @@ import {
   ArrowsLeftRight,
   CalendarBlank,
   Bank,
+  CreditCard,
 } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import SocioGastosChart from "./SocioGastosChart";
@@ -26,6 +27,14 @@ const currentMonth = () => todayISO().slice(0, 7);
 const dayLabel = (d) =>
   new Date(`${d}T12:00:00`).toLocaleDateString("pt-PT", { weekday: "long", day: "2-digit", month: "long" });
 
+const ACCOUNTS = [
+  { v: "carteira", l: "Carteira", icon: Wallet },
+  { v: "cartao", l: "Cartão", icon: CreditCard },
+  { v: "banco", l: "Banco", icon: Bank },
+];
+const ACCOUNT_LABELS = { carteira: "Carteira", cartao: "Cartão", banco: "Banco" };
+const normAccount = (v) => (ACCOUNT_LABELS[v] ? v : "banco");
+
 /**
  * Controlo diário de gastos e receitas do sócio (área reservada ao sócio 88).
  * Cada movimento indica o consumo (descrição), o local e o valor.
@@ -34,7 +43,7 @@ export default function SocioDespesas() {
   const [month, setMonth] = useState(currentMonth());
   const [items, setItems] = useState([]);
   const [carryOver, setCarryOver] = useState(0);
-  const [accounts, setAccounts] = useState({ carteira: 0, banco: 0 });
+  const [accounts, setAccounts] = useState({ carteira: 0, cartao: 0, banco: 0 });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [editingId, setEditingId] = useState(null);
@@ -54,12 +63,16 @@ export default function SocioDespesas() {
       const { data } = await api.get("/socio/expenses", { params: { month: m } });
       setItems(data.items || []);
       setCarryOver(Number(data.carry_over) || 0);
-      setAccounts({ carteira: Number(data.accounts?.carteira) || 0, banco: Number(data.accounts?.banco) || 0 });
+      setAccounts({
+        carteira: Number(data.accounts?.carteira) || 0,
+        cartao: Number(data.accounts?.cartao) || 0,
+        banco: Number(data.accounts?.banco) || 0,
+      });
     } catch (e) {
       toast.error(formatApiErrorDetail(e.response?.data?.detail));
       setItems([]);
       setCarryOver(0);
-      setAccounts({ carteira: 0, banco: 0 });
+      setAccounts({ carteira: 0, cartao: 0, banco: 0 });
     } finally {
       setLoading(false);
     }
@@ -130,8 +143,8 @@ export default function SocioDespesas() {
     setEditingId(it.id);
     setForm({
       kind: it.kind === "receita" || it.kind === "transferencia" ? it.kind : "gasto",
-      account: it.account === "carteira" ? "carteira" : "banco",
-      from_account: it.from_account === "carteira" ? "carteira" : "banco",
+      account: normAccount(it.account),
+      from_account: normAccount(it.from_account),
       description: it.description || "",
       place: it.place || "",
       amount: String(it.amount ?? "").replace(".", ","),
@@ -239,6 +252,12 @@ export default function SocioDespesas() {
               </span>
             </div>
             <div>
+              Cartão:{" "}
+              <span className="font-bold text-slate-200" data-testid="socio-expenses-saldo-cartao">
+                {euro(accounts.cartao)}
+              </span>
+            </div>
+            <div>
               Banco:{" "}
               <span className="font-bold text-slate-200" data-testid="socio-expenses-saldo-banco">
                 {euro(accounts.banco)}
@@ -286,33 +305,37 @@ export default function SocioDespesas() {
             ))}
           </div>
           {isTransfer ? (
-            <div className="inline-flex rounded-lg border border-slate-800 bg-slate-950 p-1" data-testid="socio-expenses-direction">
+            <div className="flex flex-wrap items-center gap-2" data-testid="socio-expenses-direction">
               {[
-                { from: "banco", to: "carteira", l: "Banco → Carteira", icon: ArrowDownRight },
-                { from: "carteira", to: "banco", l: "Carteira → Banco", icon: ArrowUpRight },
-              ].map((opt) => {
-                const active = form.from_account === opt.from && form.account === opt.to;
-                return (
-                  <button
-                    key={opt.from}
-                    type="button"
-                    data-testid={`socio-expenses-direction-${opt.from}`}
-                    onClick={() => setForm((f) => ({ ...f, from_account: opt.from, account: opt.to }))}
-                    className={`px-3 py-1.5 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors ${
-                      active ? "bg-sky-500 text-slate-950" : "text-slate-400 hover:text-white"
-                    }`}
-                  >
-                    <opt.icon size={13} weight="bold" /> {opt.l}
-                  </button>
-                );
-              })}
+                { key: "from", label: "De", value: form.from_account },
+                { key: "to", label: "Para", value: form.account },
+              ].map((sel) => (
+                <div
+                  key={sel.key}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-950 p-1"
+                >
+                  <span className="pl-1.5 pr-0.5 text-[10px] uppercase tracking-wider text-slate-500">{sel.label}</span>
+                  {ACCOUNTS.map((opt) => (
+                    <button
+                      key={opt.v}
+                      type="button"
+                      data-testid={`socio-expenses-${sel.key}-${opt.v}`}
+                      onClick={() =>
+                        setForm((f) => (sel.key === "from" ? { ...f, from_account: opt.v } : { ...f, account: opt.v }))
+                      }
+                      className={`px-2.5 py-1.5 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors ${
+                        sel.value === opt.v ? "bg-sky-500 text-slate-950" : "text-slate-400 hover:text-white"
+                      }`}
+                    >
+                      <opt.icon size={13} weight="bold" /> {opt.l}
+                    </button>
+                  ))}
+                </div>
+              ))}
             </div>
           ) : (
             <div className="inline-flex rounded-lg border border-slate-800 bg-slate-950 p-1" data-testid="socio-expenses-account">
-              {[
-                { v: "carteira", l: "Carteira", icon: Wallet },
-                { v: "banco", l: "Banco", icon: Bank },
-              ].map((opt) => (
+              {ACCOUNTS.map((opt) => (
                 <button
                   key={opt.v}
                   type="button"
@@ -343,6 +366,14 @@ export default function SocioDespesas() {
               className="px-2.5 py-1.5 rounded-lg border border-sky-500/30 bg-sky-500/10 text-sky-300 text-xs font-bold flex items-center gap-1.5 hover:bg-sky-500/20"
             >
               <Wallet size={13} weight="bold" /> Depositar no banco
+            </button>
+            <button
+              type="button"
+              data-testid="socio-expenses-card-topup"
+              onClick={() => startTransfer("banco", "cartao")}
+              className="px-2.5 py-1.5 rounded-lg border border-sky-500/30 bg-sky-500/10 text-sky-300 text-xs font-bold flex items-center gap-1.5 hover:bg-sky-500/20"
+            >
+              <CreditCard size={13} weight="bold" /> Carregar cartão
             </button>
           </div>
         </div>
@@ -433,8 +464,8 @@ export default function SocioDespesas() {
                   {list.map((it) => {
                     const rec = it.kind === "receita";
                     const trans = it.kind === "transferencia";
-                    const fromLabel = it.from_account === "carteira" ? "Carteira" : "Banco";
-                    const toLabel = it.account === "carteira" ? "Carteira" : "Banco";
+                    const fromLabel = ACCOUNT_LABELS[normAccount(it.from_account)];
+                    const toLabel = ACCOUNT_LABELS[normAccount(it.account)];
                     return (
                       <li
                         key={it.id}
@@ -459,9 +490,7 @@ export default function SocioDespesas() {
                           <div className="text-[11px] text-slate-500 truncate">
                             {trans
                               ? `${fromLabel} → ${toLabel}`
-                              : `${it.place ? `${it.place} · ` : ""}${
-                                  it.account === "carteira" ? "Carteira" : "Banco"
-                                }`}
+                              : `${it.place ? `${it.place} · ` : ""}${ACCOUNT_LABELS[normAccount(it.account)]}`}
                           </div>
                         </div>
                         <div
