@@ -14,6 +14,8 @@ import {
   CalendarBlank,
   Bank,
   CreditCard,
+  Eye,
+  EyeSlash,
 } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import SocioGastosChart from "./SocioGastosChart";
@@ -23,6 +25,25 @@ const todayISO = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 const currentMonth = () => todayISO().slice(0, 7);
+
+const isoToBr = (iso) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || "");
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : "";
+};
+const brToIso = (txt) => {
+  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec((txt || "").trim());
+  if (!m) return null;
+  const [, d, mo, y] = m;
+  const iso = `${y}-${mo.padStart(2, "0")}-${d.padStart(2, "0")}`;
+  const dt = new Date(`${iso}T12:00:00`);
+  return !Number.isNaN(dt.getTime()) && dt.getMonth() + 1 === Number(mo) && dt.getDate() === Number(d) ? iso : null;
+};
+const maskDate = (v) => {
+  const d = String(v || "").replace(/\D/g, "").slice(0, 8);
+  if (d.length <= 2) return d;
+  if (d.length <= 4) return `${d.slice(0, 2)}/${d.slice(2)}`;
+  return `${d.slice(0, 2)}/${d.slice(2, 4)}/${d.slice(4)}`;
+};
 
 const dayLabel = (d) =>
   new Date(`${d}T12:00:00`).toLocaleDateString("pt-PT", { weekday: "long", day: "2-digit", month: "long" });
@@ -47,6 +68,7 @@ export default function SocioDespesas() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [editingId, setEditingId] = useState(null);
+  const [hidden, setHidden] = useState(false);
   const [form, setForm] = useState({
     kind: "gasto",
     account: "carteira",
@@ -54,7 +76,7 @@ export default function SocioDespesas() {
     description: "",
     place: "",
     amount: "",
-    date: todayISO(),
+    date: isoToBr(todayISO()),
   });
 
   const load = async (m = month) => {
@@ -112,6 +134,8 @@ export default function SocioDespesas() {
     const amount = Number(String(form.amount).replace(",", "."));
     if (!isTransfer && !form.description.trim()) return toast.error("Indica o consumo/descrição");
     if (!amount || amount <= 0) return toast.error("Valor inválido");
+    const isoDate = brToIso(form.date);
+    if (!isoDate) return toast.error("Data inválida (dd/mm/aaaa)");
     setSaving(true);
     const payload = {
       kind: form.kind,
@@ -120,7 +144,7 @@ export default function SocioDespesas() {
       description: form.description.trim(),
       place: form.place.trim() || null,
       amount,
-      date: form.date || todayISO(),
+      date: isoDate,
     };
     try {
       if (editingId) await api.put(`/socio/expenses/${editingId}`, payload);
@@ -148,7 +172,7 @@ export default function SocioDespesas() {
       description: it.description || "",
       place: it.place || "",
       amount: String(it.amount ?? "").replace(".", ","),
-      date: it.date || todayISO(),
+      date: isoToBr(it.date || todayISO()),
     });
     const card = document.getElementById("socio-expenses-card");
     if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -199,12 +223,22 @@ export default function SocioDespesas() {
       className="bg-slate-900/40 backdrop-blur-xl border border-slate-800 rounded-xl p-6"
       data-testid="socio-expenses-card"
     >
-      <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
+      <div className={`flex items-center justify-between flex-wrap gap-3 ${hidden ? "" : "mb-4"}`}>
         <div className="flex items-center gap-2">
           <Wallet size={20} weight="duotone" className="text-amber-500" />
           <h3 className="font-outfit text-xl font-semibold">Gastos e receitas</h3>
           <span className="text-[10px] uppercase tracking-[0.2em] text-slate-500">controlo diário</span>
         </div>
+        <button
+          type="button"
+          data-testid="socio-expenses-hide"
+          onClick={() => setHidden((h) => !h)}
+          title={hidden ? "Mostrar" : "Ocultar"}
+          aria-label={hidden ? "Mostrar" : "Ocultar"}
+          className="ml-auto p-1.5 rounded-lg border border-slate-800 bg-slate-950 text-slate-400 hover:text-white"
+        >
+          {hidden ? <Eye size={14} weight="bold" /> : <EyeSlash size={14} weight="bold" />}
+        </button>
         <label className="flex items-center gap-2 text-xs text-slate-400">
           <CalendarBlank size={14} weight="duotone" />
           <input
@@ -220,6 +254,8 @@ export default function SocioDespesas() {
         </label>
       </div>
 
+      {!hidden && (
+        <>
       <div className="grid grid-cols-3 gap-2 mb-4">
         <div className="bg-slate-950 border border-rose-500/20 rounded-lg p-3 text-center">
           <div className="text-[10px] text-slate-500 uppercase tracking-wider">Gastos</div>
@@ -407,10 +443,13 @@ export default function SocioDespesas() {
           />
           <div className="flex gap-2">
             <input
-              type="date"
+              type="text"
+              inputMode="numeric"
+              maxLength={10}
+              placeholder="dd/mm/aaaa"
               data-testid="socio-expenses-date"
               value={form.date}
-              onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))}
+              onChange={(e) => setForm((f) => ({ ...f, date: maskDate(e.target.value) }))}
               className="flex-1 min-w-0 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-amber-500/40"
             />
             <button
@@ -531,6 +570,8 @@ export default function SocioDespesas() {
       <div className="mt-4">
         <SocioGastosChart items={items} />
       </div>
+        </>
+      )}
     </div>
   );
 }
