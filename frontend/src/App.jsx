@@ -23,6 +23,7 @@ import Transacao from "./pages/Transacao";
 import TransacoesHub from "./pages/TransacoesHub";
 import Documentacao from "./pages/Documentacao";
 import Parceiros from "./pages/Parceiros";
+import Piloto from "./pages/Piloto";
 import Arquivo from "./pages/Arquivo";
 import SocioLogin from "./pages/SocioLogin";
 import Adesao from "./pages/Adesao";
@@ -138,6 +139,7 @@ function App() {
                 <Route path="parceiros" element={<AllStaffOnly><Parceiros /></AllStaffOnly>} />
                 <Route path="arquivo" element={<AllStaffOnly><Arquivo /></AllStaffOnly>} />
                 <Route path="documentacao" element={<AdminOnly><Documentacao /></AdminOnly>} />
+                <Route path="piloto" element={<AdminOnly><Piloto /></AdminOnly>} />
               </Route>
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

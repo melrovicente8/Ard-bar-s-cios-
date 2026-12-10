@@ -178,6 +178,16 @@ docker compose -f docker-compose.base44.yml up -d
 - `GET /api/simulations/consumption` dá o resumo (nº/total/clientes) e `DELETE /api/simulations/consumption` remove **todas** as vendas de simulação e devolve os saldos (`$inc balance` negativo). Ações registadas no Audit Log (`simulation_create` / `simulation_clear`).
 - `POST /api/simulations/consumption/commit` (botão **Tornar efetiva**, `simulation-commit`) converte as simulações em consumos reais: abate o stock dos itens, atribui pontos (`_compute_points_with_rollover` + `_log_points`), soma a `total_spent` e marca presença; o `balance` já tinha sido somado. As vendas deixam `simulation`, ficam `simulation_committed: true` e `source: "simulation_committed"` (Transações: "Simulação efetivada"). Audit `simulation_commit`; sem simulações devolve 400.
 
+## Modo Piloto · simulação automática até ao fim do ano
+- Página `/piloto` (`src/pages/Piloto.jsx`, item `nav-piloto`, só **admin**) + `backend/pilot.py`. Testa a app antes de a passar a produção: sócios simulados fazem pedidos na app e ao balcão e pagam de várias formas, dia a dia, até 31/12.
+- `db.pilot_settings {_id:"piloto"}`: `active`, `start_date`, `end_date` (por omissão 31/12 do ano), `orders_per_day`, `sales_per_day`, `payments_per_day`, `last_day`, `busy`, `accelerated`.
+- `pilot_loop()` (arranque, cada 45 s) gera a atividade que falta: em modo normal só até ao dia de hoje; `accelerated` ou `POST /api/pilot/run {days}` geram já os dias em falta. Cada dia grava um `db.pilot_runs` com contagens, valores, `errors`, `warnings`, `client_deltas` e `stock_deltas`.
+- Cada dia chama os **endpoints reais** (`create_sale`, `socio_consumption_request` + `approve_consumption_request` + `deliver_consumption_request`, `create_payment` numerário, `socio_mbway_request` + `confirm_mbway_payment`, `socio_pay_with_points`, `socio_pay_quotas` + confirmação). Respostas 400/403 são regras de negócio → `warnings`; 500/exceções → `errors`.
+- Tudo o que o piloto cria fica marcado com `pilot: true` + `pilot_day`: os documentos principais por id (`_tag`) e `audit_log`/`points_history`/`presences` pelo global `PILOT_DAY` em `server.py` (lido em `_audit`/`_log_points`/`_mark_presence`).
+- `POST /api/pilot/reset` repõe `balance`/`points`/`points_pending_value`/`total_spent` e o stock a partir dos deltas medidos, apaga os documentos marcados (e as mensagens ligadas aos pedidos) e sincroniza as cotas.
+- `GET /api/pilot/report` devolve `checks` (soma das linhas = total; dívida = vendas − pagamentos por sócio; stock abatido = unidades vendidas; pedido ↔ venda; stock negativo do clube; MBWay ↔ pagamento; valor abatido ≤ entregue), `errors`/`warnings` por dia e os saldos de caixa/banco/MBWay.
+- Endpoints (só admin): `GET /api/pilot`, `POST /api/pilot/start|stop|run|reset`, `GET /api/pilot/report`.
+
 ## Dashboard · cabeçalho e organização
 - O botão **Editar cartões** (`dashboard-edit-cards`) saiu do cartão da saudação; a organização dos blocos faz-se só pelo botão `layout-edit-btn`, no cabeçalho da sidebar debaixo do cadeado.
 - O banner mostra a hora em destaque (`dashboard-clock`) e a data por extenso (`dashboard-date`), além da saudação.

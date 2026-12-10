@@ -10,6 +10,7 @@ import {
   Bank,
   Vault,
   ListDashes,
+  Flask,
 } from "@phosphor-icons/react";
 
 export const STAFF_ROLES = ["admin", "tesoureiro", "presidente"];
@@ -61,6 +62,7 @@ export const navGroups = [
         also: ["/historico", "/ofertas"], roles: [...STAFF_ROLES, "funcionario"],
       },
       { to: "/documentacao", label: "Documentação", icon: Book, testid: "nav-documentacao", roles: ["admin"] },
+      { to: "/piloto", label: "Modo Piloto", icon: Flask, testid: "nav-piloto", roles: ["admin"] },
     ],
   },
 ];

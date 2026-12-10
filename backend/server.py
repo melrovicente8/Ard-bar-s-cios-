@@ -26,6 +26,8 @@ try:
 except Exception:
     resend = None
 
+import pilot  # Modo Piloto (simulação automática de atividade)
+
 # ---------- DB ----------
 mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
@@ -34,6 +36,10 @@ db = client[os.environ['DB_NAME']]
 # ---------- App ----------
 app = FastAPI(title="ARD Nespereira · Bar Manager")
 api_router = APIRouter(prefix="/api")
+
+# Dia simulado pelo Modo Piloto (None fora do piloto). Marca os documentos que o
+# piloto cria para que possam ser removidos no fim sem tocar em dados reais.
+PILOT_DAY: Optional[str] = None
 
 JWT_ALGORITHM = "HS256"
 JWT_SECRET = os.environ["JWT_SECRET"]
@@ -1231,6 +1237,9 @@ async def _audit(action_type: str, by: str, *, entity: Optional[str] = None, ent
         "by": by,
         "at": datetime.now(timezone.utc).isoformat(),
     }
+    if PILOT_DAY:
+        rec["pilot"] = True
+        rec["pilot_day"] = PILOT_DAY
     await db.audit_log.insert_one(rec)
 
 
@@ -1302,7 +1311,7 @@ async def _log_points(client_id: str, delta: int, source: str, ref_id: Optional[
     """Regista uma entrada no histórico de pontos."""
     if delta == 0:
         return
-    await db.points_history.insert_one({
+    rec = {
         "id": str(uuid.uuid4()),
         "client_id": client_id,
         "delta": int(delta),  # positivo = atribuído, negativo = descontado
@@ -1311,7 +1320,11 @@ async def _log_points(client_id: str, delta: int, source: str, ref_id: Optional[
         "note": note,
         "user_email": user_email,
         "created_at": datetime.now(timezone.utc).isoformat(),
-    })
+    }
+    if PILOT_DAY:
+        rec["pilot"] = True
+        rec["pilot_day"] = PILOT_DAY
+    await db.points_history.insert_one(rec)
 
 
 async def _points_step_for(client: dict) -> Optional[float]:
@@ -2196,6 +2209,57 @@ async def commit_consumption_simulation(user: dict = Depends(require_role("admin
         summary=f"Simulação tornada efetiva: {len(sales)} venda(s) · {total:.2f} €",
     )
     return {"committed": len(sales), "total": total, "points": points}
+
+
+# ---------- Modo Piloto (simulação automática até ao fim do ano) ----------
+class PilotStartIn(BaseModel):
+    end_date: Optional[str] = None  # por omissão 31/12 do ano corrente
+    orders_per_day: int = 4
+    sales_per_day: int = 6
+    payments_per_day: int = 5
+    accelerated: bool = False  # gera já todos os dias até ao fim do período
+
+
+class PilotRunIn(BaseModel):
+    days: int = 1
+
+
+@api_router.get("/pilot")
+async def pilot_status(user: dict = Depends(require_role("admin"))):
+    return await pilot.status()
+
+
+@api_router.post("/pilot/start")
+async def pilot_start(body: PilotStartIn, user: dict = Depends(require_role("admin"))):
+    return await pilot.start(
+        user["email"],
+        end_date=body.end_date,
+        orders_per_day=body.orders_per_day,
+        sales_per_day=body.sales_per_day,
+        payments_per_day=body.payments_per_day,
+        accelerated=body.accelerated,
+    )
+
+
+@api_router.post("/pilot/stop")
+async def pilot_stop(user: dict = Depends(require_role("admin"))):
+    return await pilot.stop(user["email"])
+
+
+@api_router.post("/pilot/run")
+async def pilot_run(body: PilotRunIn, user: dict = Depends(require_role("admin"))):
+    runs = await pilot.run_pending(max(1, min(int(body.days), 40)))
+    return {"runs": runs, "count": len(runs)}
+
+
+@api_router.get("/pilot/report")
+async def pilot_report(user: dict = Depends(require_role("admin"))):
+    return await pilot.integrity_report()
+
+
+@api_router.post("/pilot/reset")
+async def pilot_reset(user: dict = Depends(require_role("admin"))):
+    return await pilot.reset_pilot(user["email"])
 
 
 # ---------- Sales Report (filtros) ----------
@@ -6324,6 +6388,8 @@ async def on_startup():
     await db.sales.create_index("created_at")
     # Pedidos prontos a levantar e não recolhidos são anulados 10 min após a leitura
     asyncio.create_task(_pickup_autocancel_loop())
+    # Modo Piloto: gera sozinho a atividade de cada dia até ao fim do período
+    asyncio.create_task(pilot.pilot_loop())
 
     # seed users (admin + tesoureiro + 3 funcionários)
     seed_list = [
@@ -8633,6 +8699,9 @@ async def _mark_presence(client_id: str, table_id: Optional[str] = None, source:
         "popup_seen": False,
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
+    if PILOT_DAY:
+        doc["pilot"] = True
+        doc["pilot_day"] = PILOT_DAY
     await db.presences.insert_one(doc)
     if reward_status == "granted":
         doc["points_applied"] = await _apply_streak_reward(doc, 1.0, "dia de streak completo")
