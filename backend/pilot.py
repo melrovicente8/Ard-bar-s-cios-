@@ -54,7 +54,19 @@ PILOT_COLLECTIONS = (
     "audit_log",
     "quotas",
     "house_offers",
+    "supplier_orders",
+    "supplier_expenses",
 )
+
+# Despesas mensais de fornecedores lançadas uma vez por mês pelo piloto.
+SUPPLIER_BILLS = (
+    {"description": "Água", "supplier": "água", "amount": 30.0, "due_day": 10},
+    {"description": "Luz", "supplier": "EDP", "amount": 45.0, "due_day": 15},
+    {"description": "Internet", "supplier": "NOS", "amount": 60.0, "due_day": 20},
+)
+# Teto mensal da encomenda de produtos para o bar.
+BAR_ORDER_LIMIT = 159.0
+BAR_ORDER_SUPPLIER_HINTS = ("cervita", "sagres", "bebida", "distribuidora", "bar")
 
 
 def _srv():
@@ -479,6 +491,122 @@ async def _do_payment(run: dict, day: str, members, kind: str) -> None:
         )
 
 
+# ---------------------------------------------------------------- fornecedores
+async def _supplier_named(name: Optional[str]) -> Optional[dict]:
+    if not name:
+        return None
+    db = await _db()
+    return await db.suppliers.find_one({"name": {"$regex": name, "$options": "i"}}, {"_id": 0})
+
+
+async def _bar_supplier() -> Optional[dict]:
+    """Fornecedor da encomenda do bar: o das bebidas, ou o primeiro fornecedor real."""
+    db = await _db()
+    for hint in BAR_ORDER_SUPPLIER_HINTS:
+        sup = await db.suppliers.find_one(
+            {"name": {"$regex": hint, "$options": "i"}, "id": {"$ne": "_house"}}, {"_id": 0}
+        )
+        if sup:
+            return sup
+    return await db.suppliers.find_one({"id": {"$ne": "_house"}}, {"_id": 0})
+
+
+def _bar_order_items(products: list, limit: float) -> tuple:
+    """Produtos do bar com custo de aquisição, a encher o teto mensal sem o passar."""
+    srv = _srv()
+    items, total = [], 0.0
+    for prod in random.sample(products, k=min(len(products), 15)):
+        cost = float(prod.get("cost_price") or round(float(prod.get("price") or 0) * 0.88, 2))
+        if cost <= 0:
+            continue
+        qty = min(int((limit - total) // cost), random.randint(4, 24))
+        if qty <= 0:
+            continue
+        items.append(
+            srv.SupplierOrderItemIn(product_id=prod["id"], quantity=qty, unit_cost=round(cost, 2))
+        )
+        total = round(total + cost * qty, 2)
+        if limit - total < 1:
+            break
+    return items, total
+
+
+async def _do_supplier_month(run: dict, day: str, products: list) -> None:
+    """Uma vez por mês: despesas de água, luz e internet + encomenda do bar (até 159 €)."""
+    srv = _srv()
+    db = await _db()
+    month = day[:7]
+    if await db.supplier_expenses.count_documents({"pilot": True, "pilot_month": month}):
+        return
+    if await db.supplier_orders.count_documents({"pilot": True, "pilot_month": month}):
+        return
+
+    for bill in SUPPLIER_BILLS:
+        supplier = await _supplier_named(bill["supplier"])
+        exp = await _action(
+            run,
+            "despesa_fornecedor",
+            None,
+            [],
+            lambda b=bill, s=supplier: srv.create_supplier_expense(
+                srv.SupplierExpenseIn(
+                    supplier_id=(s or {}).get("id"),
+                    description=b["description"],
+                    amount=b["amount"],
+                    due_date=f"{month}-{int(b['due_day']):02d}",
+                    recurring="monthly",
+                    note="Piloto · despesa mensal",
+                ),
+                PILOT_ACTOR,
+            ),
+        )
+        if exp:
+            await db.supplier_expenses.update_one(
+                {"id": exp["id"]},
+                {"$set": {"pilot": True, "pilot_day": day, "pilot_month": month}},
+            )
+            run["supplier_expenses"] += 1
+            run["amount_suppliers"] = round(
+                run["amount_suppliers"] + float(exp.get("amount") or 0), 2
+            )
+
+    supplier = await _bar_supplier()
+    items, _total = _bar_order_items(products, BAR_ORDER_LIMIT)
+    if not supplier or not items:
+        run["warnings"].append(
+            {
+                "kind": "encomenda_bar",
+                "status": 0,
+                "detail": "Sem fornecedor ou produtos para a encomenda mensal do bar",
+            }
+        )
+        return
+    order = await _action(
+        run,
+        "encomenda_bar",
+        None,
+        [it.product_id for it in items],
+        lambda: srv.create_supplier_order(
+            srv.SupplierOrderIn(
+                supplier_id=supplier["id"],
+                items=items,
+                paid=False,
+                note="Piloto · encomenda mensal do bar",
+            ),
+            PILOT_ACTOR,
+        ),
+    )
+    if order:
+        await db.supplier_orders.update_one(
+            {"id": order["id"]},
+            {"$set": {"pilot": True, "pilot_day": day, "pilot_month": month}},
+        )
+        run["supplier_orders"] += 1
+        run["amount_suppliers"] = round(
+            run["amount_suppliers"] + float(order.get("total") or 0), 2
+        )
+
+
 # ---------------------------------------------------------------- dia
 async def generate_day(day: str, settings: Optional[dict] = None) -> dict:
     srv = _srv()
@@ -494,9 +622,12 @@ async def generate_day(day: str, settings: Optional[dict] = None) -> dict:
         "orders": 0,
         "sales": 0,
         "payments": 0,
+        "supplier_expenses": 0,
+        "supplier_orders": 0,
         "amount_orders": 0.0,
         "amount_sales": 0.0,
         "amount_payments": 0.0,
+        "amount_suppliers": 0.0,
         "errors": [],
         "warnings": [],
         "client_deltas": {},
@@ -526,6 +657,7 @@ async def generate_day(day: str, settings: Optional[dict] = None) -> dict:
         random.shuffle(payment_kinds)
         for i in range(int(settings.get("payments_per_day") or 0)):
             await _do_payment(run, day, members, payment_kinds[i % len(payment_kinds)])
+        await _do_supplier_month(run, day, products)
     finally:
         srv.PILOT_DAY = None
 
@@ -542,13 +674,12 @@ async def run_pending(max_days: int = 1) -> list:
     if settings.get("busy"):
         return []
     days = (await pending_days(settings))[: max(1, int(max_days))]
-    if not days:
-        return []
-    await save_settings(busy=True)
     runs = []
+    await save_settings(busy=True)
     try:
         for day in days:
             runs.append(await generate_day(day, settings))
+        await ensure_supplier_month()
     finally:
         await save_settings(busy=False)
     return runs
@@ -571,30 +702,76 @@ async def close_open_orders() -> int:
     await _resolve_pilot_orders(run, day)
     for entry in run["warnings"] + run["errors"]:
         logger.warning("Piloto: pedido em aberto não fechado · %s", entry)
-    # Os efeitos medidos (saldo/stock) ficam no dia em que foram aplicados, para o
-    # relatório de integridade e o reset continuarem a bater certo.
+    await _merge_run(day, run)
+    return open_count
+
+
+async def _merge_run(day: str, run: dict) -> None:
+    """Soma ao dia em db.pilot_runs as contagens e os efeitos medidos (saldo/stock).
+
+    Assim o relatório de integridade e o reset continuam a bater certo quando uma
+    ação é aplicada fora do dia que a gerou.
+    """
+    db = await _db()
     stored = await db.pilot_runs.find_one({"day": day}, {"_id": 0}) or {
         "day": day,
         "orders": 0,
         "sales": 0,
         "payments": 0,
+        "supplier_expenses": 0,
+        "supplier_orders": 0,
         "amount_orders": 0.0,
         "amount_sales": 0.0,
         "amount_payments": 0.0,
+        "amount_suppliers": 0.0,
         "errors": [],
         "warnings": [],
         "client_deltas": {},
         "stock_deltas": {},
     }
-    for cid, delta in run["client_deltas"].items():
-        agg = stored["client_deltas"].setdefault(cid, {f: 0.0 for f in CLIENT_FIELDS})
+    for field in ("orders", "sales", "payments", "supplier_expenses", "supplier_orders"):
+        stored[field] = int(stored.get(field) or 0) + int(run.get(field) or 0)
+    for field in ("amount_orders", "amount_sales", "amount_payments", "amount_suppliers"):
+        stored[field] = round(float(stored.get(field) or 0) + float(run.get(field) or 0), 2)
+    for cid, delta in (run.get("client_deltas") or {}).items():
+        agg = stored.setdefault("client_deltas", {}).setdefault(
+            cid, {f: 0.0 for f in CLIENT_FIELDS}
+        )
         for field in CLIENT_FIELDS:
             agg[field] = round(agg[field] + float(delta.get(field) or 0), 2)
-    for pid, qty in run["stock_deltas"].items():
-        stored["stock_deltas"][pid] = int(stored["stock_deltas"].get(pid, 0)) + int(qty)
+    for pid, qty in (run.get("stock_deltas") or {}).items():
+        stored.setdefault("stock_deltas", {})[pid] = int(
+            stored["stock_deltas"].get(pid, 0)
+        ) + int(qty)
     stored["finished_at"] = _now_iso()
     await db.pilot_runs.update_one({"day": day}, {"$set": stored}, upsert=True)
-    return open_count
+
+
+async def ensure_supplier_month() -> bool:
+    """Garante as despesas e a encomenda do mês corrente, mesmo com o dia já gerado."""
+    settings = await get_settings()
+    if not settings.get("active"):
+        return False
+    products = await _products()
+    if not products:
+        return False
+    day = _today().isoformat()
+    run = {
+        "supplier_expenses": 0,
+        "supplier_orders": 0,
+        "amount_suppliers": 0.0,
+        "errors": [],
+        "warnings": [],
+        "client_deltas": {},
+        "stock_deltas": {},
+    }
+    await _do_supplier_month(run, day, products)
+    for entry in run["warnings"] + run["errors"]:
+        logger.warning("Piloto: fornecedores do mês · %s", entry)
+    if not (run["supplier_expenses"] or run["supplier_orders"]):
+        return False
+    await _merge_run(day, run)
+    return True
 
 
 async def pilot_loop(interval: int = 45) -> None:
@@ -663,6 +840,7 @@ async def integrity_report() -> dict:
     payments = await db.payments.find({"pilot": True}, {"_id": 0}).to_list(20000)
     requests = await db.consumption_requests.find({"pilot": True}, {"_id": 0}).to_list(20000)
     mbways = await db.mbway_payments.find({"pilot": True}, {"_id": 0}).to_list(20000)
+    bar_orders = await db.supplier_orders.find({"pilot": True}, {"_id": 0}).to_list(2000)
 
     checks = []
 
@@ -724,6 +902,11 @@ async def integrity_report() -> dict:
             pid = li.get("product_id")
             if pid:
                 stock_expected[pid] = int(stock_expected.get(pid, 0)) - int(li.get("quantity") or 0)
+    for o in bar_orders:  # encomendas de fornecedor: o stock que entra
+        for li in o.get("items") or []:
+            pid = li.get("product_id")
+            if pid:
+                stock_expected[pid] = int(stock_expected.get(pid, 0)) + int(li.get("quantity") or 0)
     stock_diffs = [
         pid
         for pid in set(stock_measured) | set(stock_expected)
@@ -731,7 +914,7 @@ async def integrity_report() -> dict:
     ]
     check(
         "stock",
-        "Stock abatido = unidades vendidas",
+        "Stock = unidades vendidas − encomendas de fornecedor",
         not stock_diffs,
         f"{len(stock_diffs)} produto(s) com diferença"
         if stock_diffs
@@ -751,6 +934,19 @@ async def integrity_report() -> dict:
         "Cada pedido aprovado/entregue tem a venda correspondente",
         not bad_requests,
         f"{len(bad_requests)} pedido(s) sem venda" if bad_requests else f"{len(requests)} pedidos conferidos",
+    )
+
+    # 4b. Encomenda mensal do bar dentro do teto
+    over = [
+        f"{o.get('pilot_month') or o.get('pilot_day')}: {float(o.get('total') or 0):.2f} €"
+        for o in bar_orders
+        if float(o.get("total") or 0) > BAR_ORDER_LIMIT + 0.01
+    ]
+    check(
+        "encomenda_bar",
+        f"Encomenda mensal do bar dentro de {BAR_ORDER_LIMIT:.0f} €",
+        not over,
+        "; ".join(over[:3]) if over else f"{len(bar_orders)} encomenda(s) conferida(s)",
     )
 
     # 5. Nenhum produto com stock negativo
@@ -815,6 +1011,9 @@ async def integrity_report() -> dict:
         "amount_orders": round(sum(float(r.get("amount_orders") or 0) for r in runs), 2),
         "amount_sales": round(sum(float(r.get("amount_sales") or 0) for r in runs), 2),
         "amount_payments": round(sum(float(r.get("amount_payments") or 0) for r in runs), 2),
+        "supplier_expenses": sum(int(r.get("supplier_expenses") or 0) for r in runs),
+        "supplier_orders": sum(int(r.get("supplier_orders") or 0) for r in runs),
+        "amount_suppliers": round(sum(float(r.get("amount_suppliers") or 0) for r in runs), 2),
         "errors": len(errors),
         "warnings": len(warnings),
     }
