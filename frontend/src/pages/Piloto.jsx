@@ -131,7 +131,8 @@ export default function Piloto() {
           <h1 className="text-xl font-semibold">Modo Piloto</h1>
           <p className="text-sm text-slate-400">
             Sócios simulados fazem pedidos na app e ao balcão, com pagamentos de vários tipos, até ao
-            fim do ano — e no fim analisa-se se existem erros.
+            fim do ano. Os pedidos são aprovados e entregues automaticamente (autorização da direção
+            em fase de teste) — e no fim analisa-se se existem erros.
           </p>
         </div>
         <span

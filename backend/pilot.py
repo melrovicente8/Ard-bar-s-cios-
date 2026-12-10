@@ -295,28 +295,45 @@ async def _do_app_order(run: dict, day: str, members, products) -> None:
     run["orders"] += 1
     run["amount_orders"] = round(run["amount_orders"] + float(req.get("total") or 0), 2)
 
-    # 80% dos pedidos são aprovados; 70% desses são entregues no balcão.
-    if random.random() >= 0.8:
+    # Em fase de teste a direção autorizou o piloto a aprovar e a entregar os
+    # pedidos, por isso nenhum pedido simulado fica pendente em /pedidos.
+    await _approve_and_deliver(run, day, req, [p["id"] for p in used])
+
+
+async def _approve_and_deliver(run: dict, day: str, req: dict, product_ids=None) -> None:
+    """Aprova o pedido (gera a venda e abate o stock) e dá-o como entregue no balcão."""
+    srv = _srv()
+    db = await _db()
+    if req.get("status") == "pending":
+        await _action(
+            run,
+            "pedido_aprovado",
+            req["client_id"],
+            product_ids or [],
+            lambda: srv.approve_consumption_request(req["id"], PILOT_ACTOR),
+        )
+        req = await db.consumption_requests.find_one({"id": req["id"]}, {"_id": 0}) or req
+        if req.get("sale_id"):
+            await _tag(req.get("pilot_day") or day, "sales", req["sale_id"])
+    if req.get("status") != "approved":
         return
     await _action(
         run,
-        "pedido_aprovado",
-        client["id"],
-        [p["id"] for p in used],
-        lambda: srv.approve_consumption_request(req["id"], PILOT_ACTOR),
+        "pedido_entregue",
+        req["client_id"],
+        [],
+        lambda: srv.deliver_consumption_request(req["id"], PILOT_ACTOR),
     )
+
+
+async def _resolve_pilot_orders(run: dict, day: str) -> None:
+    """Fecha os pedidos do piloto que ficaram pendentes ou por entregar (de dias anteriores)."""
     db = await _db()
-    updated = await db.consumption_requests.find_one({"id": req["id"]}, {"_id": 0})
-    if updated and updated.get("sale_id"):
-        await _tag(day, "sales", updated["sale_id"])
-    if random.random() < 0.7:
-        await _action(
-            run,
-            "pedido_entregue",
-            client["id"],
-            [],
-            lambda: srv.deliver_consumption_request(req["id"], PILOT_ACTOR),
-        )
+    pending = await db.consumption_requests.find(
+        {"pilot": True, "status": {"$in": ["pending", "approved"]}}, {"_id": 0}
+    ).to_list(500)
+    for req in pending:
+        await _approve_and_deliver(run, day, req)
 
 
 async def _open_quota_months(client_id: str, year: int) -> list:
@@ -504,6 +521,7 @@ async def generate_day(day: str, settings: Optional[dict] = None) -> dict:
             await _do_counter_sale(run, day, members, products)
         for _ in range(int(settings.get("orders_per_day") or 0)):
             await _do_app_order(run, day, members, products)
+        await _resolve_pilot_orders(run, day)
         payment_kinds = ["numerario", "mbway", "numerario", "pontos", "cotas"]
         random.shuffle(payment_kinds)
         for i in range(int(settings.get("payments_per_day") or 0)):
@@ -536,6 +554,49 @@ async def run_pending(max_days: int = 1) -> list:
     return runs
 
 
+async def close_open_orders() -> int:
+    """Aprova e entrega os pedidos do piloto que ainda estejam em aberto.
+
+    Em fase de teste a direção autorizou estas decisões, por isso a fila de
+    `/pedidos` nunca fica com pedidos simulados à espera.
+    """
+    db = await _db()
+    open_count = await db.consumption_requests.count_documents(
+        {"pilot": True, "status": {"$in": ["pending", "approved"]}}
+    )
+    if not open_count:
+        return 0
+    run = {"errors": [], "warnings": [], "client_deltas": {}, "stock_deltas": {}}
+    day = _today().isoformat()
+    await _resolve_pilot_orders(run, day)
+    for entry in run["warnings"] + run["errors"]:
+        logger.warning("Piloto: pedido em aberto não fechado · %s", entry)
+    # Os efeitos medidos (saldo/stock) ficam no dia em que foram aplicados, para o
+    # relatório de integridade e o reset continuarem a bater certo.
+    stored = await db.pilot_runs.find_one({"day": day}, {"_id": 0}) or {
+        "day": day,
+        "orders": 0,
+        "sales": 0,
+        "payments": 0,
+        "amount_orders": 0.0,
+        "amount_sales": 0.0,
+        "amount_payments": 0.0,
+        "errors": [],
+        "warnings": [],
+        "client_deltas": {},
+        "stock_deltas": {},
+    }
+    for cid, delta in run["client_deltas"].items():
+        agg = stored["client_deltas"].setdefault(cid, {f: 0.0 for f in CLIENT_FIELDS})
+        for field in CLIENT_FIELDS:
+            agg[field] = round(agg[field] + float(delta.get(field) or 0), 2)
+    for pid, qty in run["stock_deltas"].items():
+        stored["stock_deltas"][pid] = int(stored["stock_deltas"].get(pid, 0)) + int(qty)
+    stored["finished_at"] = _now_iso()
+    await db.pilot_runs.update_one({"day": day}, {"$set": stored}, upsert=True)
+    return open_count
+
+
 async def pilot_loop(interval: int = 45) -> None:
     """Gere o piloto sozinho: cada dia gera a atividade que falta até ao fim do ano."""
     while True:
@@ -543,6 +604,7 @@ async def pilot_loop(interval: int = 45) -> None:
             settings = await get_settings()
             if settings.get("active"):
                 await run_pending(2)
+                await close_open_orders()
         except Exception:  # noqa: BLE001
             logger.exception("Piloto automático falhou")
         await asyncio.sleep(interval)
