@@ -6033,10 +6033,18 @@ async def list_suppliers(user: dict = Depends(get_current_user)):
         {"$match": {"supplier_id": {"$in": sids}, "paid": False}},
         {"$group": {"_id": "$supplier_id", "outstanding": {"$sum": "$balance_due"}}},
     ]
+    expense_debt_pipeline = [
+        {"$match": {"supplier_id": {"$in": sids}, "paid": False}},
+        {"$group": {"_id": "$supplier_id", "outstanding": {"$sum": "$amount"}}},
+    ]
     counts = {r["_id"]: r["n"] async for r in db.supplier_orders.aggregate(count_pipeline)}
     debts = {r["_id"]: r["outstanding"] async for r in db.supplier_orders.aggregate(debt_pipeline)}
+    expense_debts = {
+        r["_id"]: r["outstanding"] async for r in db.supplier_expenses.aggregate(expense_debt_pipeline)
+    }
     for s in items:
-        s["outstanding"] = float(debts.get(s["id"], 0))
+        # Em dívida = encomendas em aberto + despesas/contratos por pagar (água, luz, internet…)
+        s["outstanding"] = float(debts.get(s["id"], 0) or 0) + float(expense_debts.get(s["id"], 0) or 0)
         s["orders_count"] = int(counts.get(s["id"], 0))
     return items
 

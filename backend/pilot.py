@@ -60,7 +60,7 @@ PILOT_COLLECTIONS = (
 
 # Despesas mensais de fornecedores lançadas uma vez por mês pelo piloto.
 SUPPLIER_BILLS = (
-    {"description": "Água", "supplier": "água", "amount": 30.0, "due_day": 10},
+    {"description": "Água", "supplier": "APSDE", "amount": 30.0, "due_day": 10},
     {"description": "Luz", "supplier": "EDP", "amount": 45.0, "due_day": 15},
     {"description": "Internet", "supplier": "NOS", "amount": 60.0, "due_day": 20},
 )
