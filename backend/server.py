@@ -5840,7 +5840,8 @@ async def list_mbway_payments(status_filter: Optional[str] = None, user: dict = 
 
 async def _apply_mbway_confirm(mb: dict, user: dict) -> dict:
     """Aplica o efeito financeiro da confirmação de um pedido MBWay.
-    - Cota: aceitação do staff lança a venda na CONTA CORRENTE (não fica paga).
+    - Cota: o dinheiro já entrou (MBWay ou balcão), por isso a venda de cotas é
+      lançada e logo coberta por um pagamento — as cotas ficam 'paid' e o saldo não sobe.
     - MBWay normal: regista pagamento (com nº de transação) e abate a dívida."""
     is_quota = mb.get("kind") == "quota"
     result = {}
@@ -5869,7 +5870,6 @@ async def _apply_mbway_confirm(mb: dict, user: dict) -> dict:
             "user_email": user["email"],
             "source": "quota",
         })
-        await db.clients.update_one({"id": mb["client_id"]}, {"$inc": {"balance": float(mb["amount"]), "total_spent": float(mb["amount"])}})
         for m in mb["quota_months"]:
             await db.quotas.update_one(
                 {"client_id": mb["client_id"], "year": mb["quota_year"], "month": m},
@@ -5883,7 +5883,38 @@ async def _apply_mbway_confirm(mb: dict, user: dict) -> dict:
                 }, "$unset": {"reversed": "", "manual_paid": ""}},
                 upsert=True,
             )
-        result = {"sale_id": sale_id, "sale_tx_number": tx_no}
+        # O pedido de cotas só é confirmado depois de o dinheiro entrar (MBWay ou
+        # balcão), por isso regista-se já o pagamento que cobre a venda de cotas —
+        # as cotas ficam pagas e a conta corrente não fica com a dívida.
+        pay_id = str(uuid.uuid4())
+        pay_tx = await _next_tx_number()
+        pay_label = "Balcão" if mb.get("pay_at_counter") else f"MBWay {mb.get('mbway_phone') or ''}".strip()
+        await db.payments.insert_one({
+            "id": pay_id,
+            "tx_number": pay_tx,
+            "client_id": mb["client_id"],
+            "client_name": mb["client_name"],
+            "amount": float(mb["amount"]),
+            "tendered": float(mb["amount"]),
+            "total_credited": float(mb["amount"]),
+            "change_returned": 0.0,
+            "points_used": 0,
+            "points_value": 0.0,
+            "keep_change_as_credit": False,
+            "tip": 0.0,
+            "sale_ids": [sale_id],
+            "sale_tx_numbers": [tx_no],
+            "item_targets": None,
+            "offer_amount": 0.0,
+            "note": f"Cotas {mb['quota_year']}: {', '.join(MONTHS_PT[m-1] for m in mb['quota_months'])} · {pay_label}",
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "user_email": user["email"],
+            "source": "counter" if mb.get("pay_at_counter") else "mbway",
+            "mbway_id": mb["id"],
+        })
+        await db.clients.update_one({"id": mb["client_id"]}, {"$inc": {"total_spent": float(mb["amount"])}})
+        await _sync_quota_paid_status(mb["client_id"])
+        result = {"sale_id": sale_id, "sale_tx_number": tx_no, "payment_id": pay_id, "payment_tx_number": pay_tx}
     else:
         pid = str(uuid.uuid4())
         tx_no = await _next_tx_number()
@@ -5927,9 +5958,13 @@ async def _revert_mbway_confirm(mb: dict, user: dict):
         sale_id = mb.get("sale_id")
         sale = await db.sales.find_one({"id": sale_id}, {"_id": 0}) if sale_id else None
         if sale:
-            # reverter conta corrente e eliminar a venda de cota
-            await db.clients.update_one({"id": mb["client_id"]}, {"$inc": {"balance": -float(sale.get("total", 0)), "total_spent": -float(sale.get("total", 0))}})
+            # reverter a venda de cota e o pagamento que a cobriu (se existir)
+            pay = await db.payments.find_one({"mbway_id": mb["id"]}, {"_id": 0})
+            credited = float((pay or {}).get("total_credited") or 0)
+            await db.clients.update_one({"id": mb["client_id"]}, {"$inc": {"balance": -float(sale.get("total", 0)) + credited, "total_spent": -float(sale.get("total", 0))}})
             await db.sales.delete_one({"id": sale_id})
+            if pay:
+                await db.payments.delete_one({"id": pay["id"]})
             year, months = _quota_months_from_sale(sale)
             if year and months:
                 for m in months:
