@@ -16,6 +16,7 @@ export default function SocioFamily({ titular, onClose }) {
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState({ name: "", contact: "", birthday: "" });
   const [sel, setSel] = useState({}); // { depId: [months] }
+  const [phones, setPhones] = useState({}); // { depId: nº MBWay }
   const [requests, setRequests] = useState([]);
 
   const load = async () => {
@@ -75,6 +76,29 @@ export default function SocioFamily({ titular, onClose }) {
     }
   };
 
+  const payDebt = async (dep, payAtCounter) => {
+    const amount = Math.round(Number(dep.balance || 0) * 100) / 100;
+    if (amount <= 0) return toast.error("Sem despesas por pagar");
+    const phone = payAtCounter ? "" : (phones[dep.id] ?? titular.contact ?? "").trim();
+    if (!payAtCounter && !phone) return toast.error("Indica o nº MBWay para pagar");
+    try {
+      await api.post("/socio/family/consumption/pay", {
+        dependent_id: dep.id,
+        amount,
+        mbway_phone: phone,
+        pay_at_counter: !!payAtCounter,
+      });
+      toast.success(
+        payAtCounter
+          ? `Pedido enviado — paga ao balcão as despesas de ${dep.name}`
+          : `Pedido MBWay enviado para as despesas de ${dep.name}`
+      );
+      await load();
+    } catch (e) {
+      toast.error(formatApiErrorDetail(e.response?.data?.detail));
+    }
+  };
+
   const payQuotas = async (dep) => {
     const months = sel[dep.id] || [];
     if (!months.length) return toast.error("Seleciona pelo menos um mês");
@@ -116,7 +140,7 @@ export default function SocioFamily({ titular, onClose }) {
             </button>
           )}
         </div>
-        <p className="text-xs text-slate-400 mb-4">Filha(o)s e agregados que consomem na tua conta. Pagas as cotas deles pelo teu MBWay.</p>
+        <p className="text-xs text-slate-400 mb-4">Filha(o)s e agregados que consomem na tua conta. Pagas as cotas e as despesas deles pelo teu MBWay.</p>
 
         {adding && (
           <form onSubmit={addDependent} className="bg-slate-950/60 border border-slate-800 rounded-lg p-3 space-y-2 mb-4">
@@ -232,6 +256,47 @@ export default function SocioFamily({ titular, onClose }) {
                   <div className="text-[10px] text-slate-600 mt-1.5">
                     Menor tutelado: só pode pedir bebidas não alcoólicas, comida de cozinha ou snacks e gomas/doces.
                   </div>
+                </div>
+                {/* Despesas por pagar — o tutor liquida o consumo do tutelado */}
+                <div className="mt-3 pt-3 border-t border-slate-800" data-testid={`socio-family-debt-${d.id}`}>
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">Despesas por pagar</div>
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span
+                      data-testid={`socio-family-debt-value-${d.id}`}
+                      className={`text-sm font-bold ${(d.balance || 0) > 0.004 ? "text-amber-300" : "text-emerald-300"}`}
+                    >
+                      {euro(d.balance || 0)}
+                    </span>
+                    {(d.balance || 0) > 0.004 && (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          data-testid={`socio-family-debt-mbway-${d.id}`}
+                          onClick={() => payDebt(d, false)}
+                          className="text-xs px-3 py-1.5 rounded-md bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold"
+                        >
+                          Pagar por MBWay
+                        </button>
+                        <button
+                          type="button"
+                          data-testid={`socio-family-debt-counter-${d.id}`}
+                          onClick={() => payDebt(d, true)}
+                          className="text-xs px-3 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-100 font-bold"
+                        >
+                          Pagar ao balcão
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  {(d.balance || 0) > 0.004 && !titular?.contact && (
+                    <input
+                      data-testid={`socio-family-phone-${d.id}`}
+                      value={phones[d.id] ?? ""}
+                      onChange={(e) => setPhones((p) => ({ ...p, [d.id]: e.target.value }))}
+                      placeholder="Nº MBWay para pagar"
+                      className="mt-2 w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-white text-xs"
+                    />
+                  )}
                 </div>
                 <div className="mt-3">
                   <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">

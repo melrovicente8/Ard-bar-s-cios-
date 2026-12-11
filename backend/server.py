@@ -8191,6 +8191,14 @@ class DependentQuotaPayIn(BaseModel):
     mbway_phone: str
 
 
+class DependentConsumptionPayIn(BaseModel):
+    dependent_id: str
+    amount: float
+    mbway_phone: Optional[str] = None
+    pay_at_counter: bool = False
+    note: Optional[str] = None
+
+
 def _is_tutelado(socio: dict) -> bool:
     return bool(socio.get("family_head_client_id"))
 
@@ -8404,6 +8412,46 @@ async def socio_family_quotas_pay(body: DependentQuotaPayIn, socio: dict = Depen
         "kind": "quota",
         "quota_year": body.year,
         "quota_months": body.months,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "confirmed_at": None,
+        "confirmed_by": None,
+    }
+    await db.mbway_payments.insert_one(rec)
+    rec.pop("_id", None)
+    return rec
+
+
+@api_router.post("/socio/family/consumption/pay")
+async def socio_family_consumption_pay(body: DependentConsumptionPayIn, socio: dict = Depends(get_current_socio)):
+    """Titular paga as despesas (consumo em dívida) de um dependente do agregado,
+    por MBWay ou ao balcão. Fica pendente até a direção confirmar, como os restantes."""
+    dep = await db.clients.find_one({"id": body.dependent_id, "family_head_client_id": socio["id"]}, {"_id": 0})
+    if not dep:
+        raise HTTPException(status_code=404, detail="Dependente não encontrado no teu agregado")
+    debt = round(float(dep.get("balance") or 0), 2)
+    if debt <= 0:
+        raise HTTPException(status_code=400, detail=f"{dep['name']} não tem despesas por pagar")
+    amount = round(float(body.amount or 0), 2)
+    if amount <= 0:
+        raise HTTPException(status_code=400, detail="Valor inválido")
+    if amount > debt:
+        raise HTTPException(status_code=400, detail=f"O valor ({amount:.2f} €) é superior às despesas de {dep['name']} ({debt:.2f} €)")
+    phone = (body.mbway_phone or "").strip()
+    if not body.pay_at_counter and not phone:
+        raise HTTPException(status_code=400, detail="Indica o nº MBWay usado para pagar")
+    rec = {
+        "id": str(uuid.uuid4()),
+        "client_id": dep["id"],
+        "client_name": f"{dep['name']} (agregado de {socio['name']})",
+        "amount": amount,
+        "mbway_phone": phone,
+        "note": body.note or f"Despesas de {dep['name']} pagas pelo tutor {socio['name']}",
+        "points_used": 0,
+        "kind": "consumption",
+        "pay_at_counter": bool(body.pay_at_counter),
+        "paid_by_client_id": socio["id"],
+        "paid_by_name": socio["name"],
+        "status": "pending",
         "created_at": datetime.now(timezone.utc).isoformat(),
         "confirmed_at": None,
         "confirmed_by": None,

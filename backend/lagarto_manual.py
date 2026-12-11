@@ -61,8 +61,9 @@ APP DO SÓCIO
   pontos, rejeitado com motivo). Talão anulado retira pontos e presença e não volta a creditar.
 - Bilhetes e merchandising: a compra fica na conta corrente; o staff entrega no balcão.
 - Cartão de Sócio Digital: QR dinâmico que muda a cada minuto, validado pelo staff.
-- Agregado familiar: o titular inscreve dependentes, paga as cotas deles por MBWay e vê o
-  limite mensal de consumo dos menores.
+- Agregado familiar: o titular inscreve dependentes, paga as cotas deles por MBWay e, no cartão
+  do dependente, paga também as despesas por pagar (consumo em dívida) por MBWay ou ao balcão —
+  o pedido fica pendente até a direção confirmar. Vê ainda o limite mensal de consumo dos menores.
 - As Minhas Presenças: calendário com setas de mês, aniversários (🎂 + nº de sócio), streak de
   dias seguidos e prémios de pontos definidos pelo clube.
 - Medalhas: conquistas calculadas por consumos, presenças, rodadas, quotas, eventos,
