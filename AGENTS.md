@@ -1,0 +1,77 @@
+# AGENTS.md
+
+## O que é este repositório
+
+A app servida na porta 3000 é o **Call Center Copilot** (`callcenter/`): um assistente de
+atendimento que ouve o microfone do agente e o áudio do auscultador/separador, transcreve a
+chamada, sugere respostas em direto e escreve o resumo da chamada.
+
+`backend/` e `frontend/` são a app anterior (gestão de bar, ARD Nespereira). Ficam intactos e
+não são servidos pelo `docker-compose.base44.yml`; o `frontend/package.json` deles já vinha
+incompleto no import e não arranca sem repor as dependências.
+
+## Como correr
+
+```bash
+docker compose -f docker-compose.base44.yml up -d --build
+```
+
+- `web` — Vite em modo dev (porta 3000, bind-mount de `callcenter/frontend`, live reload)
+- `api` — FastAPI + uvicorn `--reload` (porta 8000, bind-mount de `callcenter/backend`)
+- `mongo` — MongoDB 7, base de dados `callcenter`
+
+O frontend faz proxy de `/api` para o serviço `api` (ver `callcenter/frontend/vite.config.js`),
+por isso não há CORS nem URL absoluta no browser.
+
+## Variáveis de ambiente e segredos
+
+| Nome | Onde | Notas |
+|------|------|-------|
+| `GEMINI_API_KEY` | segredo do dashboard → `/run/base44/app.env` | Sem ela a app arranca, mas a transcrição, as sugestões e o resumo devolvem erro 503 e o cabeçalho mostra um aviso. |
+| `GEMINI_MODEL` | compose | Modelo de texto (sugestões + resumo). |
+| `GEMINI_TRANSCRIBE_MODEL` | compose | Modelo de transcrição de áudio. |
+| `GEMINI_FALLBACK_MODELS` | compose | Lista usada quando o modelo principal devolve 503/429. |
+| `MONGO_URL`, `DB_NAME` | compose | Infra local, gerada aqui — não são segredos. |
+
+Notas sobre a API Gemini (aprendidas em execução):
+
+- `gemini-2.5-flash` devolve 404 para chaves novas ("no longer available to new users").
+- `maxOutputTokens` alto torna estes modelos muito lentos: 2048 tokens → ~25 s;
+  1024 tokens → ~1 s. Por isso o código pede 1024.
+- `gemini-3.5-flash-lite` e `gemini-3.5-transcribe` **rejeitam** `thinkingConfig`
+  (400 INVALID_ARGUMENT) — o código só envia esse campo aos modelos que o aceitam
+  (`NO_THINKING_MODELS`).
+
+## Áudio → texto
+
+O browser grava excertos de ~7 s (MediaRecorder, webm/opus) por canal e envia cada excerto
+para `POST /api/transcribe`. O backend converte com `ffmpeg` (instalado na imagem
+`callcenter/backend/Dockerfile`) para WAV 16 kHz mono antes de o passar ao Gemini — o Gemini
+não aceita webm. Os excertos são gravados em segmentos independentes (stop/start) para cada
+ficheiro ter cabeçalho próprio.
+
+Canais: `agente` = `getUserMedia`; `cliente` = `getDisplayMedia` (é preciso escolher um
+separador e ligar «partilhar áudio do separador»).
+
+## Como verificar
+
+- API: `curl localhost:8000/api/health` → `{"ok":true,"ai":true,...}`
+- Fluxo completo por API (sem browser):
+  ```bash
+  ID=$(curl -s -X POST localhost:8000/api/calls -H 'Content-Type: application/json' -d '{}' | python3 -c "import sys,json;print(json.load(sys.stdin)['id'])")
+  curl -s -X POST localhost:8000/api/calls/$ID/turns -H 'Content-Type: application/json' -d '{"speaker":"cliente","text":"A minha encomenda não chegou."}'
+  curl -s -X POST localhost:8000/api/calls/$ID/suggest
+  curl -s -X POST localhost:8000/api/calls/$ID/end
+  curl -s -X DELETE localhost:8000/api/calls/$ID
+  ```
+- Transcrição: `curl -s -X POST localhost:8000/api/transcribe -F "audio=@voz.webm" -F "speaker=cliente"`
+  (um webm/opus com voz; devolve `{"ok":true,"text":"..."}`).
+- UI: na pré-visualização, «Iniciar chamada» cria a chamada; sem microfone disponível
+  (browser headless) aparece um aviso e pode usar-se o campo «Escreve o que foi dito…» para
+  registar falas manualmente — as sugestões e o resumo funcionam igual.
+
+## Base44 / pré-visualização
+
+- `vite.config.js` só adiciona `allowedHosts` com o wildcard `.<BASE44_SANDBOX_HOST_DOMAIN>`
+  quando `BASE44_PREVIEW_MODE === "1"`; sem essa flag o Vite aceita os hosts por defeito.
+- Nunca escrever valores `BASE44_*` resolvidos em ficheiros: usar sempre as variáveis.

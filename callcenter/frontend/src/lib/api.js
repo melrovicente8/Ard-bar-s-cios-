@@ -1,0 +1,31 @@
+const BASE = "/api";
+
+function errorMessage(data, status) {
+  const detail = data?.detail;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) return detail.map((d) => d?.msg || "").join(" ");
+  return `Erro ${status}`;
+}
+
+async function req(path, options = {}) {
+  const res = await fetch(BASE + path, {
+    headers: { "Content-Type": "application/json" },
+    ...options,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(errorMessage(data, res.status));
+  return data;
+}
+
+export const api = {
+  health: () => req("/health"),
+  listCalls: () => req("/calls"),
+  getCall: (id) => req(`/calls/${id}`),
+  startCall: (payload) =>
+    req("/calls", { method: "POST", body: JSON.stringify(payload) }),
+  addTurn: (id, turn) =>
+    req(`/calls/${id}/turns`, { method: "POST", body: JSON.stringify(turn) }),
+  suggest: (id) => req(`/calls/${id}/suggest`, { method: "POST" }),
+  endCall: (id) => req(`/calls/${id}/end`, { method: "POST" }),
+  deleteCall: (id) => req(`/calls/${id}`, { method: "DELETE" }),
+};

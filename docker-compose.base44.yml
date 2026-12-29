@@ -1,0 +1,71 @@
+# Ambiente de desenvolvimento Base44 — Call Center Copilot
+# Sobe a app a partir do código do repositório (bind-mount + live reload).
+services:
+  mongo:
+    image: mongo:7
+    restart: on-failure
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  api:
+    build: ./callcenter/backend
+    restart: on-failure
+    working_dir: /app
+    volumes:
+      - ./callcenter/backend:/app
+    command:
+      ["sh", "-ec", "exec uvicorn app:app --host 0.0.0.0 --port 8000 --reload --reload-dir /app"]
+    environment:
+      - MONGO_URL=mongodb://mongo:27017
+      - DB_NAME=callcenter
+      - GEMINI_MODEL=gemini-3.5-flash-lite
+      - GEMINI_FALLBACK_MODELS=gemini-3.5-flash,gemini-3.6-flash
+      - GEMINI_TRANSCRIBE_MODEL=gemini-3.5-transcribe
+      - BASE44_PREVIEW_MODE
+    # Segredos do dashboard chegam aqui e têm precedência sobre defaults.
+    env_file:
+      - /run/base44/app.env
+    depends_on:
+      mongo:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8000/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  web:
+    image: node:22-alpine
+    restart: on-failure
+    working_dir: /app
+    volumes:
+      - ./callcenter/frontend:/app
+    command:
+      ["sh", "-ec", "npm install --no-audit --no-fund && exec npm run dev -- --host 0.0.0.0 --port 3000"]
+    environment:
+      - BASE44_PREVIEW_MODE
+      - BASE44_SANDBOX_HOST_DOMAIN
+      - API_URL=http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3000/ || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+
+volumes:
+  mongo-data:

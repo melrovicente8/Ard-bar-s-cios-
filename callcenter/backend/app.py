@@ -1,0 +1,367 @@
+"""Call Center Copilot — API.
+
+Ouve a chamada (microfone do agente + áudio do auscultador/partilhado),
+transcreve, sugere respostas em tempo real e produz o resumo da chamada.
+"""
+import asyncio
+import base64
+import json
+import logging
+import os
+import re
+import subprocess
+import tempfile
+import uuid
+from datetime import datetime, timezone
+from typing import List, Literal, Optional
+
+import httpx
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from motor.motor_asyncio import AsyncIOMotorClient
+from pydantic import BaseModel
+
+logging.basicConfig(level=logging.INFO)
+log = logging.getLogger("callcenter")
+
+MONGO_URL = os.environ.get("MONGO_URL", "mongodb://mongo:27017")
+DB_NAME = os.environ.get("DB_NAME", "callcenter")
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
+GEMINI_TRANSCRIBE_MODEL = os.environ.get("GEMINI_TRANSCRIBE_MODEL", "gemini-3.5-transcribe")
+GEMINI_FALLBACK_MODELS = [
+    m.strip()
+    for m in os.environ.get(
+        "GEMINI_FALLBACK_MODELS", "gemini-3.5-flash,gemini-3.6-flash"
+    ).split(",")
+    if m.strip()
+]
+# Modelos que rejeitam `thinkingConfig` (devolvem 400) — não lhe passamos esse campo.
+NO_THINKING_MODELS = {"gemini-3.5-flash-lite", "gemini-3.5-transcribe", "gemini-flash-lite-latest"}
+
+
+def supports_thinking(name: str) -> bool:
+    return name not in NO_THINKING_MODELS
+GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
+
+client = AsyncIOMotorClient(MONGO_URL)
+db = client[DB_NAME]
+
+app = FastAPI(title="Call Center Copilot")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+Speaker = Literal["agente", "cliente"]
+
+
+# ---------- Helpers ----------
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def clean_json(text: str) -> dict:
+    """A IA às vezes devolve o JSON dentro de ```json ... ```."""
+    text = (text or "").strip()
+    text = re.sub(r"^```(?:json)?|```$", "", text, flags=re.MULTILINE).strip()
+    start, end = text.find("{"), text.rfind("}")
+    if start == -1 or end == -1:
+        raise ValueError("sem JSON na resposta")
+    return json.loads(text[start : end + 1])
+
+
+async def gemini(
+    prompt: str,
+    audio_b64: Optional[str] = None,
+    mime: Optional[str] = None,
+    model: Optional[str] = None,
+) -> str:
+    if not GEMINI_API_KEY:
+        raise HTTPException(
+            status_code=503,
+            detail="Falta a chave GEMINI_API_KEY. Adiciona-a nos segredos da app.",
+        )
+    parts: List[dict] = [{"text": prompt}]
+    if audio_b64:
+        parts.append({"inline_data": {"mime_type": mime or "audio/wav", "data": audio_b64}})
+    primary = model or GEMINI_MODEL
+    # O modelo pode estar saturado (503/429): tenta de novo e recorre a alternativos.
+    candidates = [primary, primary] + GEMINI_FALLBACK_MODELS
+    resp = None
+    async with httpx.AsyncClient(timeout=120) as http:
+        for attempt, name in enumerate(candidates):
+            # Orçamento de saída pequeno: respostas curtas e rápidas (com 2048 tokens
+            # o modelo demora ~25 s em vez de ~1 s nestas tarefas).
+            config = {"temperature": 0.35, "maxOutputTokens": 1024}
+            if supports_thinking(name):
+                # Respostas curtas e rápidas: sem "thinking" para não atrasar a chamada.
+                config["thinkingConfig"] = {"thinkingBudget": 0}
+            body = {"contents": [{"role": "user", "parts": parts}], "generationConfig": config}
+            try:
+                resp = await http.post(
+                    f"{GEMINI_BASE}/{name}:generateContent",
+                    params={"key": GEMINI_API_KEY},
+                    json=body,
+                )
+            except httpx.HTTPError as exc:
+                log.warning("Gemini rede (%s): %s", name, exc)
+                resp = None
+                await asyncio.sleep(1.5 * (attempt + 1))
+                continue
+            if resp.status_code == 200:
+                break
+            log.warning("Gemini %s (%s): %s", resp.status_code, name, resp.text[:300])
+            if resp.status_code not in (429, 500, 503):
+                break
+            await asyncio.sleep(1.5 * (attempt + 1))
+    if resp is None or resp.status_code != 200:
+        raise HTTPException(status_code=502, detail="A IA não respondeu. Tenta novamente.")
+    data = resp.json()
+    try:
+        return "".join(p.get("text", "") for p in data["candidates"][0]["content"]["parts"])
+    except (KeyError, IndexError):
+        raise HTTPException(status_code=502, detail="Resposta inválida da IA.")
+
+
+def to_wav(raw: bytes, suffix: str) -> bytes:
+    """Converte qualquer áudio do browser (webm/ogg/mp4) em WAV 16 kHz mono."""
+    src = tempfile.NamedTemporaryFile(suffix=suffix, delete=False)
+    src.write(raw)
+    src.close()
+    dst = src.name + ".wav"
+    try:
+        subprocess.run(
+            ["ffmpeg", "-y", "-i", src.name, "-ac", "1", "-ar", "16000", "-f", "wav", dst],
+            capture_output=True,
+            timeout=90,
+        )
+        with open(dst, "rb") as fh:
+            wav = fh.read()
+        if len(wav) < 100:
+            raise HTTPException(status_code=422, detail="Áudio vazio ou ilegível.")
+        return wav
+    finally:
+        for path in (src.name, dst):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+
+
+# ---------- Models ----------
+class TurnIn(BaseModel):
+    speaker: Speaker
+    text: str
+
+
+class CallIn(BaseModel):
+    agent_name: Optional[str] = None
+    customer_name: Optional[str] = None
+
+
+class CallOut(BaseModel):
+    id: str
+    status: str
+    started_at: str
+    ended_at: Optional[str] = None
+    agent_name: Optional[str] = None
+    customer_name: Optional[str] = None
+    transcript: List[dict] = []
+    summary: Optional[dict] = None
+
+
+async def get_call(call_id: str) -> dict:
+    call = await db.calls.find_one({"id": call_id}, {"_id": 0})
+    if not call:
+        raise HTTPException(status_code=404, detail="Chamada não encontrada.")
+    return call
+
+
+def transcript_text(turns: List[dict], limit: int = 40) -> str:
+    lines = []
+    for t in turns[-limit:]:
+        who = "AGENTE" if t.get("speaker") == "agente" else "CLIENTE"
+        lines.append(f"{who}: {t.get('text', '')}")
+    return "\n".join(lines) or "(sem falas registadas)"
+
+
+# ---------- Routes ----------
+@app.get("/api/health")
+async def health():
+    return {
+        "ok": True,
+        "ai": bool(GEMINI_API_KEY),
+        "model": GEMINI_MODEL,
+        "transcribe_model": GEMINI_TRANSCRIBE_MODEL,
+    }
+
+
+@app.get("/api/calls")
+async def list_calls(limit: int = 30):
+    cursor = db.calls.find({}, {"_id": 0}).sort("started_at", -1).limit(limit)
+    return [c async for c in cursor]
+
+
+@app.get("/api/calls/{call_id}")
+async def read_call(call_id: str):
+    return await get_call(call_id)
+
+
+@app.post("/api/calls", response_model=CallOut)
+async def create_call(payload: CallIn):
+    call = {
+        "id": str(uuid.uuid4()),
+        "status": "em_curso",
+        "started_at": now_iso(),
+        "ended_at": None,
+        "agent_name": payload.agent_name or "Agente",
+        "customer_name": payload.customer_name or "Cliente",
+        "transcript": [],
+        "summary": None,
+    }
+    await db.calls.insert_one(dict(call))
+    return call
+
+
+@app.delete("/api/calls/{call_id}")
+async def delete_call(call_id: str):
+    result = await db.calls.delete_one({"id": call_id})
+    if not result.deleted_count:
+        raise HTTPException(status_code=404, detail="Chamada não encontrada.")
+    return {"ok": True}
+
+
+@app.post("/api/calls/{call_id}/turns")
+async def add_turn(call_id: str, payload: TurnIn):
+    call = await get_call(call_id)
+    text = (payload.text or "").strip()
+    if not text:
+        raise HTTPException(status_code=422, detail="Fala vazia.")
+    turn = {"speaker": payload.speaker, "text": text, "at": now_iso()}
+    await db.calls.update_one({"id": call_id}, {"$push": {"transcript": turn}})
+    return {"ok": True, "turn": turn, "total": len(call.get("transcript", [])) + 1}
+
+
+@app.post("/api/calls/{call_id}/suggest")
+async def suggest(call_id: str):
+    call = await get_call(call_id)
+    turns = call.get("transcript", [])
+    if not turns:
+        raise HTTPException(status_code=422, detail="Ainda não há falas para analisar.")
+
+    prompt = f"""És um copiloto de atendimento telefónico (call center) em português de Portugal.
+Estás a ouvir uma chamada em direto. Ajuda o agente AGORA.
+
+TRANSCRIÇÃO (mais recente no fim):
+{transcript_text(turns)}
+
+Devolve APENAS JSON válido, sem markdown, com esta forma:
+{{"sugestoes": [{{"texto": "frase pronta a dizer pelo agente", "porque": "motivo em 6 palavras"}}],
+  "sentimento": "positivo|neutro|negativo",
+  "proximo_passo": "o que o agente deve fazer a seguir, numa frase curta",
+  "alerta": "risco ou oportunidade a ter em conta, ou string vazia"}}
+
+Regras: 3 sugestões, cada uma com no máximo 30 palavras, naturais e educadas,
+adequadas ao que o cliente acabou de dizer. Se o cliente pediu algo concreto,
+uma sugestão deve confirmar o pedido. Não inventes dados (preços, prazos, nomes)."""
+
+    raw = await gemini(prompt)
+    try:
+        data = clean_json(raw)
+    except (ValueError, json.JSONDecodeError):
+        raise HTTPException(status_code=502, detail="A IA devolveu um formato inesperado.")
+
+    sugestoes = [s for s in data.get("sugestoes", []) if isinstance(s, dict) and s.get("texto")]
+    result = {
+        "sugestoes": sugestoes[:3],
+        "sentimento": data.get("sentimento") or "neutro",
+        "proximo_passo": data.get("proximo_passo") or "",
+        "alerta": data.get("alerta") or "",
+        "gerado_em": now_iso(),
+    }
+    await db.calls.update_one({"id": call_id}, {"$set": {"last_suggestion": result}})
+    return result
+
+
+@app.post("/api/calls/{call_id}/end")
+async def end_call(call_id: str):
+    call = await get_call(call_id)
+    turns = call.get("transcript", [])
+    if not turns:
+        raise HTTPException(status_code=422, detail="Não há falas para resumir.")
+
+    prompt = f"""És um assistente que escreve o resumo de uma chamada de call center, em português de Portugal.
+Analisa a transcrição e devolve APENAS JSON válido, sem markdown:
+
+{{"resumo": "parágrafo de 2 a 4 frases com o essencial da chamada",
+  "pontos_chave": ["ponto importante", "..."],
+  "pedidos": ["o que o cliente pediu", "..."],
+  "acoes": ["tarefa concreta para o agente ou equipa", "..."],
+  "sentimento": "positivo|neutro|negativo",
+  "resolvido": true,
+  "proximos_passos": "uma frase"}}
+
+Não inventes informação que não esteja na transcrição. Se algo ficou pendente, diz-o.
+
+TRANSCRIÇÃO:
+{transcript_text(turns, limit=400)}"""
+
+    raw = await gemini(prompt)
+    try:
+        summary = clean_json(raw)
+    except (ValueError, json.JSONDecodeError):
+        summary = {"resumo": raw.strip()[:1500], "pontos_chave": [], "acoes": []}
+
+    summary["gerado_em"] = now_iso()
+    ended_at = now_iso()
+    await db.calls.update_one(
+        {"id": call_id},
+        {"$set": {"status": "terminada", "ended_at": ended_at, "summary": summary}},
+    )
+    return {"id": call_id, "status": "terminada", "ended_at": ended_at, "summary": summary}
+
+
+@app.post("/api/transcribe")
+async def transcribe(
+    audio: UploadFile = File(...),
+    call_id: Optional[str] = Form(None),
+    speaker: Speaker = Form("cliente"),
+):
+    """Recebe um excerto de áudio do browser, transcreve-o e junta à chamada."""
+    raw = await audio.read()
+    if len(raw) < 800:
+        return {"ok": True, "skipped": True, "text": ""}
+
+    suffix = ".webm"
+    name = (audio.filename or "").lower()
+    for ext in (".ogg", ".mp4", ".m4a", ".wav", ".webm"):
+        if name.endswith(ext):
+            suffix = ext
+            break
+
+    wav = to_wav(raw, suffix)
+    b64 = base64.b64encode(wav).decode()
+
+    prompt = (
+        "Transcreve este excerto de uma chamada telefónica em português de Portugal, "
+        "literalmente e sem comentários. Devolve só o texto falado. "
+        "Se não houver fala inteligível, devolve string vazia."
+    )
+    text = (
+        await gemini(
+            prompt, audio_b64=b64, mime="audio/wav", model=GEMINI_TRANSCRIBE_MODEL
+        )
+    ).strip().strip('"')
+    text = re.sub(r"^\s*(transcrição|texto)\s*:\s*", "", text, flags=re.IGNORECASE).strip()
+    if text in {"", "-"}:
+        return {"ok": True, "skipped": True, "text": ""}
+
+    if call_id:
+        turn = {"speaker": speaker, "text": text, "at": now_iso()}
+        await db.calls.update_one({"id": call_id}, {"$push": {"transcript": turn}})
+        return {"ok": True, "text": text, "turn": turn}
+    return {"ok": True, "text": text}

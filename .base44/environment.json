@@ -1,0 +1,12 @@
+{
+  "previewPort": 3000,
+  "healthPath": "/",
+  "startCommand": "docker compose -f docker-compose.base44.yml up -d",
+  "secrets": [
+    {
+      "name": "GEMINI_API_KEY",
+      "description": "Chave da Google Gemini API (https://aistudio.google.com/apikey). Usada para transcrever o áudio da chamada, gerar sugestões de resposta em direto e escrever o resumo final.",
+      "requiredAtBoot": false
+    }
+  ]
+}
