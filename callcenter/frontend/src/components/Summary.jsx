@@ -7,6 +7,26 @@ const sentimentStyle = {
   negativo: "bg-red-500/15 text-red-300 border-red-500/30",
 };
 
+const answerStyle = {
+  Sim: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
+  "Não": "bg-red-500/15 text-red-300 border-red-500/30",
+  "Não aplicável": "bg-slate-500/15 text-slate-400 border-slate-600/40",
+};
+
+// Campos da ficha de contacto, na ordem usada na app de registo de atendimento.
+const FIELDS = [
+  { key: "id", label: "ID", text: true },
+  { key: "nome_relacionamento", label: "Nome e relacionamento", text: true },
+  { key: "validacao_dados", label: "Validação dados/Legitimidade" },
+  { key: "bd_actualizada", label: "BD" },
+  { key: "custos", label: "Custos" },
+  { key: "siga", label: "Siga" },
+  { key: "reagendamento_17h", label: "Pos. Reagendamento até 17h" },
+  { key: "satisfacao", label: "I.Satisfação" },
+  { key: "contacto", label: "Contacto", text: true },
+  { key: "motivo", label: "Motivo do contacto", text: true },
+];
+
 function List({ title, items, tone = "text-slate-300" }) {
   if (!items?.length) return null;
   return (
@@ -24,21 +44,45 @@ function List({ title, items, tone = "text-slate-300" }) {
   );
 }
 
+function FichaValue({ field, value }) {
+  if (field.text) {
+    return (
+      <span className={`text-[12px] ${value ? "text-slate-200" : "text-slate-600"}`}>
+        {value || "—"}
+      </span>
+    );
+  }
+  return (
+    <span
+      className={`inline-block text-[10px] uppercase tracking-wide px-2 py-0.5 rounded-full border ${
+        answerStyle[value] || answerStyle["Não aplicável"]
+      }`}
+    >
+      {value || "Não aplicável"}
+    </span>
+  );
+}
+
 export default function Summary({ summary, call }) {
   const [copied, setCopied] = useState(false);
   if (!summary) return null;
 
-  const plain = [
-    `Resumo da chamada — ${call?.started_at ? new Date(call.started_at).toLocaleString("pt-PT") : ""}`,
-    "",
-    summary.resumo,
-    summary.pontos_chave?.length ? `\nPontos-chave:\n- ${summary.pontos_chave.join("\n- ")}` : "",
-    summary.pedidos?.length ? `\nPedidos:\n- ${summary.pedidos.join("\n- ")}` : "",
-    summary.acoes?.length ? `\nAções:\n- ${summary.acoes.join("\n- ")}` : "",
-    summary.proximos_passos ? `\nPróximos passos: ${summary.proximos_passos}` : "",
-  ]
-    .filter(Boolean)
-    .join("\n");
+  const ficha = summary.ficha || {};
+  const rows = FIELDS.map((field) => ({
+    ...field,
+    value: field.key === "id" ? call?.id || ficha.id || "" : ficha[field.key] || "",
+  }));
+
+  const plain = ficha.id
+    ? rows.map((row) => `${row.label}: ${row.value}`).join("\n")
+    : [
+        summary.resumo,
+        summary.pontos_chave?.length ? `\nPontos-chave:\n- ${summary.pontos_chave.join("\n- ")}` : "",
+        summary.acoes?.length ? `\nAções:\n- ${summary.acoes.join("\n- ")}` : "",
+        summary.proximos_passos ? `\nPróximos passos: ${summary.proximos_passos}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
 
   const copy = async () => {
     try {
@@ -52,59 +96,67 @@ export default function Summary({ summary, call }) {
 
   return (
     <section className="rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.04] p-4">
-      <div className="flex items-center justify-between mb-3">
-        <div className="flex items-center gap-2">
-          <FileText className="w-4 h-4 text-emerald-400" />
-          <h2 className="text-sm font-semibold text-slate-100">Resumo da chamada</h2>
+      <div className="flex items-center justify-between mb-3 gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <FileText className="w-4 h-4 text-emerald-400 shrink-0" />
+          <h2 className="text-sm font-semibold text-slate-100">Ficha de contacto</h2>
+          {summary.sentimento && (
+            <span
+              className={`text-[10px] uppercase tracking-wide px-2 py-0.5 rounded-full border ${
+                sentimentStyle[summary.sentimento] || sentimentStyle.neutro
+              }`}
+            >
+              {summary.sentimento}
+            </span>
+          )}
         </div>
         <button
           type="button"
           onClick={copy}
-          className="flex items-center gap-1.5 text-[11px] px-2 py-1 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700"
+          className="flex items-center gap-1.5 text-[11px] px-2 py-1 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 shrink-0"
         >
           {copied ? <Check className="w-3 h-3" /> : <ClipboardCopy className="w-3 h-3" />}
-          {copied ? "Copiado" : "Copiar"}
+          {copied ? "Copiado" : "Copiar ficha"}
         </button>
       </div>
 
-      <p className="text-sm text-slate-200 leading-relaxed">{summary.resumo}</p>
-
-      <div className="mt-3 flex items-center gap-2">
-        {summary.sentimento && (
-          <span
-            className={`text-[10px] uppercase tracking-wide px-2 py-0.5 rounded-full border ${
-              sentimentStyle[summary.sentimento] || sentimentStyle.neutro
-            }`}
-          >
-            Cliente: {summary.sentimento}
-          </span>
-        )}
-        {typeof summary.resolvido === "boolean" && (
-          <span
-            className={`text-[10px] uppercase tracking-wide px-2 py-0.5 rounded-full border ${
-              summary.resolvido
-                ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
-                : "bg-amber-500/15 text-amber-300 border-amber-500/30"
-            }`}
-          >
-            {summary.resolvido ? "Resolvido" : "Pendente"}
-          </span>
-        )}
-      </div>
-
-      <div className="mt-3 space-y-3">
-        <List title="Pontos-chave" items={summary.pontos_chave} />
-        <List title="Pedidos do cliente" items={summary.pedidos} />
-        <List title="Ações" items={summary.acoes} tone="text-amber-100" />
-        {summary.proximos_passos && (
-          <div className="rounded-xl bg-slate-950/60 border border-slate-800 px-3 py-2">
-            <p className="text-[10px] uppercase tracking-wide text-slate-500 mb-0.5">
-              Próximos passos
-            </p>
-            <p className="text-[12px] text-slate-200">{summary.proximos_passos}</p>
+      {ficha.id ? (
+        <dl className="divide-y divide-slate-800/80 rounded-xl border border-slate-800 bg-slate-950/50">
+          {rows.map((row) => (
+            <div key={row.key} className="flex items-start justify-between gap-3 px-3 py-1.5">
+              <dt className="text-[11px] text-slate-400 shrink-0 pt-0.5">{row.label}</dt>
+              <dd className="text-right min-w-0">
+                <FichaValue field={row} value={row.value} />
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <>
+          <p className="text-sm text-slate-200 leading-relaxed">{summary.resumo}</p>
+          <div className="mt-3 space-y-3">
+            <List title="Pontos-chave" items={summary.pontos_chave} />
+            <List title="Ações" items={summary.acoes} tone="text-amber-100" />
+            {summary.proximos_passos && (
+              <div className="rounded-xl bg-slate-950/60 border border-slate-800 px-3 py-2">
+                <p className="text-[10px] uppercase tracking-wide text-slate-500 mb-0.5">
+                  Próximos passos
+                </p>
+                <p className="text-[12px] text-slate-200">{summary.proximos_passos}</p>
+              </div>
+            )}
           </div>
-        )}
-      </div>
+        </>
+      )}
+
+      {ficha.id && summary.resumo && (
+        <div className="mt-3 rounded-xl bg-slate-950/60 border border-slate-800 px-3 py-2">
+          <p className="text-[10px] uppercase tracking-wide text-slate-500 mb-0.5">
+            Notas da chamada
+          </p>
+          <p className="text-[12px] text-slate-200 leading-relaxed">{summary.resumo}</p>
+        </div>
+      )}
     </section>
   );
 }

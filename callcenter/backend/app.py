@@ -58,6 +58,17 @@ app.add_middleware(
 
 Speaker = Literal["agente", "cliente"]
 
+# Ficha de contacto usada na app de registo de atendimento.
+FICHA_SIM_NAO = (
+    "validacao_dados",
+    "bd_actualizada",
+    "custos",
+    "siga",
+    "reagendamento_17h",
+    "satisfacao",
+)
+FICHA_TEXTO = ("nome_relacionamento", "contacto", "motivo")
+
 
 # ---------- Helpers ----------
 def now_iso() -> str:
@@ -181,6 +192,25 @@ async def get_call(call_id: str) -> dict:
     return call
 
 
+def normalize_ficha(raw: Optional[dict], call_id: str) -> dict:
+    """Mantém a ficha sempre com os mesmos campos e valores Sim/Não/Não aplicável."""
+    raw = raw if isinstance(raw, dict) else {}
+    ficha = {"id": call_id}
+    for field in FICHA_SIM_NAO:
+        value = raw.get(field)
+        value = value.strip().lower() if isinstance(value, str) else ""
+        if value.startswith("sim"):
+            ficha[field] = "Sim"
+        elif value.startswith("não") or value.startswith("nao"):
+            ficha[field] = "Não aplicável" if "aplic" in value else "Não"
+        else:
+            ficha[field] = "Não aplicável"
+    for field in FICHA_TEXTO:
+        value = raw.get(field)
+        ficha[field] = value.strip() if isinstance(value, str) else ""
+    return ficha
+
+
 def transcript_text(turns: List[dict], limit: int = 40) -> str:
     lines = []
     for t in turns[-limit:]:
@@ -294,28 +324,50 @@ async def end_call(call_id: str):
     if not turns:
         raise HTTPException(status_code=422, detail="Não há falas para resumir.")
 
-    prompt = f"""És um assistente que escreve o resumo de uma chamada de call center, em português de Portugal.
-Analisa a transcrição e devolve APENAS JSON válido, sem markdown:
+    prompt = f"""És um assistente que preenche a ficha de contacto de uma chamada de call center,
+em português de Portugal. A ficha serve para registar o atendimento na aplicação de registo de contactos.
 
-{{"resumo": "parágrafo de 2 a 4 frases com o essencial da chamada",
-  "pontos_chave": ["ponto importante", "..."],
-  "pedidos": ["o que o cliente pediu", "..."],
-  "acoes": ["tarefa concreta para o agente ou equipa", "..."],
-  "sentimento": "positivo|neutro|negativo",
-  "resolvido": true,
-  "proximos_passos": "uma frase"}}
+Analisa a transcrição e devolve APENAS JSON válido, sem markdown, com esta forma:
+{{"ficha": {{
+   "nome_relacionamento": "nome do cliente e relacionamento (ex.: 'Maria Silva — titular'), ou '' se não for dito",
+   "validacao_dados": "Sim|Não|Não aplicável",
+   "bd_actualizada": "Sim|Não|Não aplicável",
+   "custos": "Sim|Não|Não aplicável",
+   "siga": "Sim|Não|Não aplicável",
+   "reagendamento_17h": "Sim|Não|Não aplicável",
+   "satisfacao": "Sim|Não|Não aplicável",
+   "contacto": "telefone, email ou outro contacto referido, ou ''",
+   "motivo": "motivo do contacto em poucas palavras (ex.: 'Pretende saber o estado da encomenda')"
+ }},
+ "resumo": "parágrafo de 2 a 4 frases com o essencial da chamada",
+ "sentimento": "positivo|neutro|negativo"}}
 
-Não inventes informação que não esteja na transcrição. Se algo ficou pendente, diz-o.
+Significado dos campos:
+- validacao_dados: os dados do cliente foram validados / a legitimidade foi confirmada na chamada?
+- bd_actualizada: a base de dados foi atualizada durante a chamada?
+- custos: foram tratados custos (pagamentos, valores, isenções)?
+- siga: é preciso seguimento, ou seja, trabalho posterior para outra equipa?
+- reagendamento_17h: ficou marcado um reagendamento até às 17h?
+- satisfacao: foi registada a satisfação do cliente?
+- motivo: o que o cliente pretende ("Pretende saber…").
+
+Regras: responde "Sim" ou "Não" apenas quando a transcrição o mostrar; se a chamada não
+tratar desse assunto responde "Não aplicável". Não inventes informação que não esteja na transcrição.
 
 TRANSCRIÇÃO:
 {transcript_text(turns, limit=400)}"""
 
     raw = await gemini(prompt)
     try:
-        summary = clean_json(raw)
+        data = clean_json(raw)
     except (ValueError, json.JSONDecodeError):
-        summary = {"resumo": raw.strip()[:1500], "pontos_chave": [], "acoes": []}
+        data = {"resumo": raw.strip()[:1500]}
 
+    summary = {
+        "ficha": normalize_ficha(data.get("ficha"), call_id),
+        "resumo": (data.get("resumo") or "").strip(),
+        "sentimento": data.get("sentimento") or "neutro",
+    }
     summary["gerado_em"] = now_iso()
     ended_at = now_iso()
     await db.calls.update_one(
