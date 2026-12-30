@@ -48,6 +48,8 @@ export function useCallAudio({ callIdRef, onTurn, onError, onChannelEnd }) {
   const [level, setLevel] = useState({ agente: 0, cliente: 0 });
   // Auscultador que queremos ligado mas o navegador ainda não devolveu.
   const [aReligar, setAReligar] = useState({ cliente: false });
+  // O que está partilhado: "browser" (separador), "window" ou "monitor" (ecrã).
+  const [surface, setSurface] = useState(null);
   const loops = useRef({});
   const arrancar = useRef({}); // pedido de captura a decorrer
   const queria = useRef({}); // o canal estava ligado quando caiu
@@ -72,7 +74,10 @@ export function useCallAudio({ callIdRef, onTurn, onError, onChannelEnd }) {
       cancelarReligar(kind);
       const handler = () => {
         cancelarReligar(kind);
-        startRef.current?.(kind);
+        // No fim do gesto: se o clique foi no próprio botão do auscultador, é
+        // ele que liga e este pedido já não faz nada — sem isto o botão ligava
+        // e desligava de seguida.
+        setTimeout(() => startRef.current?.(kind), 0);
       };
       religar.current[kind] = handler;
       ["pointerdown", "mousedown", "keydown", "touchend"].forEach((evento) =>
@@ -106,6 +111,7 @@ export function useCallAudio({ callIdRef, onTurn, onError, onChannelEnd }) {
     delete loops.current[kind];
     setActive((prev) => ({ ...prev, [kind]: false }));
     setLevel((prev) => ({ ...prev, [kind]: 0 }));
+    if (kind === "cliente") setSurface(null);
   }, [cancelarReligar]);
 
   const stopAll = useCallback(() => {
@@ -276,6 +282,11 @@ export function useCallAudio({ callIdRef, onTurn, onError, onChannelEnd }) {
 
       loops.current[kind] = { active: true, stream, capture };
       setActive((prev) => ({ ...prev, [kind]: true }));
+      if (kind === "cliente") {
+        // Um separador partilhado só dá o áudio desse separador; o ecrã/janela
+        // dá o som do sistema (onde está a chamada da Talkdesk).
+        setSurface(capture.getVideoTracks()[0]?.getSettings?.().displaySurface || null);
+      }
       startMeter(kind, stream);
       runSegment(kind);
 
@@ -323,6 +334,7 @@ export function useCallAudio({ callIdRef, onTurn, onError, onChannelEnd }) {
     active,
     level,
     aReligar,
+    surface,
     startChannel,
     stopChannel,
     stopAuscultador,

@@ -80,6 +80,12 @@ captura pede `surfaceSwitching` (trocar de separador sem a terminar), exclui o s
 própria app e usa um `CaptureController` com `no-focus-change`. Partilhar o **ecrã inteiro** ou a
 janela é mais estável do que um separador: sobrevive à troca de separadores.
 
+Um **separador** partilhado só dá o áudio desse separador — com o separador do Nexus partilhado a
+app não ouve a chamada da Talkdesk (o medidor fica a zero e a chamada nunca arranca sozinha). Para
+ouvir a chamada e ler o Nexus ao mesmo tempo, partilhar o **ecrã inteiro** (ou a janela da
+Talkdesk) com «Partilhar áudio do sistema» ligado. A app lê `displaySurface` da pista de vídeo e,
+enquanto não ouvir som, mostra um aviso quando o que está partilhado é um separador.
+
 ### Transcrição local (motor por omissão)
 
 A transcrição é feita na própria API com `faster-whisper`

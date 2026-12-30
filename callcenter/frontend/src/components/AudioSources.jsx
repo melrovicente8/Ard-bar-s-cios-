@@ -70,7 +70,7 @@ export default function AudioSources({
             ? listening
               ? "Auscultador à escuta — ao ouvir voz faz bip e liga o micro"
               : "Auscultador ligado"
-            : "Ligar o auscultador e escolher o que partilhar (Ecrã inteiro é o mais estável)"
+            : "Ligar o auscultador: escolhe Ecrã inteiro (ou a janela da Talkdesk) com «Partilhar áudio do sistema» — um separador só dá o áudio dele"
         }
       />
       <Toggle

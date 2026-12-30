@@ -127,8 +127,16 @@ export default function App() {
     if (kind === "cliente") setAuscultadorCaiu(true);
   }, []);
 
-  const { active, level, aReligar, startChannel, stopChannel, stopAuscultador, getCapture } =
-    useCallAudio({
+  const {
+    active,
+    level,
+    aReligar,
+    surface,
+    startChannel,
+    stopChannel,
+    stopAuscultador,
+    getCapture,
+  } = useCallAudio({
       callIdRef,
       onTurn: addTurn,
       onError: onAudioError,
@@ -138,6 +146,22 @@ export default function App() {
   useEffect(() => {
     if (active.cliente) setAuscultadorCaiu(false);
   }, [active.cliente]);
+
+  // Separador partilhado e ainda sem som: provavelmente é o Nexus e a chamada
+  // está noutro separador — só o ecrã inteiro (ou a janela) ouve a Talkdesk.
+  const [ouviuCliente, setOuviuCliente] = useState(false);
+  useEffect(() => {
+    if (level.cliente > 0.03) setOuviuCliente(true);
+  }, [level.cliente]);
+  useEffect(() => {
+    if (active.cliente) setOuviuCliente(false);
+  }, [active.cliente]);
+  const avisoSeparador = active.cliente && surface === "browser" && !ouviuCliente;
+
+  const partilharEcra = useCallback(() => {
+    stopChannel("cliente");
+    startChannel("cliente");
+  }, [startChannel, stopChannel]);
 
   const mudarContingencia = useCallback((valor) => {
     setContingencia(valor);
@@ -527,6 +551,26 @@ export default function App() {
         </div>
       )}
 
+      {avisoSeparador && (
+        <div className="relative max-w-7xl mx-auto px-4 pt-3">
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-[12px] text-sky-200">
+            <span>
+              Estás a partilhar um <strong className="font-semibold">separador</strong>: a app só
+              ouve o áudio desse separador, por isso a chamada da Talkdesk fica de fora. Partilha o{" "}
+              <strong className="font-semibold">ecrã inteiro</strong> (ou a janela da Talkdesk) com
+              «Partilhar áudio do sistema» ligado — ouves a chamada e continuo a ler o Nexus.
+            </span>
+            <button
+              type="button"
+              onClick={partilharEcra}
+              className="ml-auto shrink-0 rounded-lg bg-sky-500/20 px-2 py-1 text-[11px] font-medium text-sky-100 hover:bg-sky-500/30"
+            >
+              Partilhar o ecrã
+            </button>
+          </div>
+        </div>
+      )}
+
       {!aiReady && (
         <div className="relative max-w-7xl mx-auto px-4 pt-3">
           <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-200">
@@ -611,9 +655,10 @@ export default function App() {
 
           {!inCall && !shownSummary && !viewing && (
             <p className="text-[11px] leading-relaxed text-slate-600 px-1">
-              Dica: liga o microfone e, para ouvir o cliente, partilha o separador onde está
-              a chamada com «partilhar áudio do separador» ligado. No fim, carrega em
-              «Terminar e resumir».
+              Dica: liga o microfone e, para ouvir o cliente, partilha o{" "}
+              <strong className="font-medium text-slate-400">ecrã inteiro</strong> (ou a janela da
+              Talkdesk) com «Partilhar áudio do sistema» ligado — um separador partilhado só dá o
+              áudio desse separador. No fim, carrega em «Terminar e resumir».
             </p>
           )}
         </aside>
