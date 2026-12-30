@@ -51,11 +51,10 @@ function FichaValue({ field, value }) {
   );
 }
 
-export default function Summary({ summary, call }) {
+export default function Summary({ summary, call, contingencia, onContingencia }) {
   const [copied, setCopied] = useState(false);
   const [notesCopied, setNotesCopied] = useState(false);
   const [showNumber, setShowNumber] = useState(false);
-  const [contingencia, setContingencia] = useState(false);
   if (!summary) return null;
 
   const ficha = summary.ficha || {};
@@ -118,8 +117,8 @@ export default function Summary({ summary, call }) {
       <label className="mb-2 flex items-center gap-1.5 text-[11px] text-slate-400 cursor-pointer select-none">
         <input
           type="checkbox"
-          checked={contingencia}
-          onChange={(event) => setContingencia(event.target.checked)}
+          checked={Boolean(contingencia)}
+          onChange={(event) => onContingencia?.(event.target.checked)}
           className="w-3 h-3 accent-emerald-500"
         />
         Plano de Contingência (P/C)

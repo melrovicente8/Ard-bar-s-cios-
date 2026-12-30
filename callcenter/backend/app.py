@@ -147,6 +147,14 @@ async def gemini(
                 break
             await asyncio.sleep(1.5 * (attempt + 1))
     if resp is None or resp.status_code != 200:
+        if resp is not None and resp.status_code == 429:
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    "A chave da IA esgotou a quota do Gemini (429). "
+                    "Verifica o plano e a faturação da chave."
+                ),
+            )
         raise HTTPException(status_code=502, detail="A IA não respondeu. Tenta novamente.")
     data = resp.json()
     try:
@@ -600,19 +608,36 @@ async def draft_ficha(call_id: str):
     return summary
 
 
+def summary_sem_ia(turns: List[dict], call_id: str, motivo: str) -> dict:
+    """Resumo de recurso: a chamada tem de fechar mesmo sem transcrição ou sem IA."""
+    texto = " ".join(turn.get("text", "") for turn in turns).strip()
+    resumo = motivo if not texto else f"{motivo} Falas registadas: {texto[:600]}"
+    return {
+        "ficha": normalize_ficha(None, call_id),
+        "resumo": resumo,
+        "sentimento": "neutro",
+        "referencias": [],
+        "gerado_em": now_iso(),
+    }
+
+
 @app.post("/api/calls/{call_id}/end")
 async def end_call(call_id: str):
     call = await get_call(call_id)
     turns = call.get("transcript", [])
-    if not turns:
-        raise HTTPException(status_code=422, detail="Não há falas para resumir.")
 
     draft = call.get("draft") or {}
     # A ficha já foi preparada durante a chamada: terminar fica instantâneo.
-    if draft.get("summary") and draft.get("turn_count") == len(turns):
+    if turns and draft.get("summary") and draft.get("turn_count") == len(turns):
         summary = draft["summary"]
+    elif turns:
+        try:
+            summary = await build_summary(turns, call_id, cliente_texto(call))
+        except HTTPException as err:
+            # A IA pode estar em baixo ou sem quota: a chamada fecha na mesma.
+            summary = summary_sem_ia(turns, call_id, f"Resumo automático indisponível ({err.detail}).")
     else:
-        summary = await build_summary(turns, call_id, cliente_texto(call))
+        summary = summary_sem_ia([], call_id, "Chamada terminada sem transcrição registada.")
 
     ended_at = now_iso()
     await db.calls.update_one(

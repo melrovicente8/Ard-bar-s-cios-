@@ -43,6 +43,7 @@ export default function App() {
     cliente_morada: "",
   });
   const [savingCliente, setSavingCliente] = useState(false);
+  const [contingencia, setContingencia] = useState(false);
 
   const callIdRef = useRef(null);
   const lastSuggestAt = useRef(0);
@@ -148,11 +149,11 @@ export default function App() {
   }, [turns.length, call?.status]);
 
   const copyFicha = useCallback(async () => {
-    if (await copyText(fichaText(draft, call))) {
+    if (await copyText(fichaText(draft, call, { contingencia }))) {
       setFichaCopied(true);
       setTimeout(() => setFichaCopied(false), 1500);
     }
-  }, [draft, call]);
+  }, [draft, call, contingencia]);
 
   const startCall = useCallback(async () => {
     if (starting) return;
@@ -361,6 +362,19 @@ export default function App() {
               )}
             </div>
 
+            <label
+              className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900/70 px-2 py-1 text-[11px] font-medium text-slate-300 cursor-pointer select-none"
+              title="Plano de Contingência (P/C): a ficha passa a usar P/C, S e NA"
+            >
+              <input
+                type="checkbox"
+                checked={contingencia}
+                onChange={(event) => setContingencia(event.target.checked)}
+                className="w-3 h-3 accent-emerald-500"
+              />
+              P/C
+            </label>
+
             <div className="flex items-center gap-1.5">
               <AudioSources
                 active={active}
@@ -447,7 +461,12 @@ export default function App() {
 
         <aside className="space-y-3">
           {shownSummary ? (
-            <Summary summary={shownSummary} call={shownCall} />
+            <Summary
+              summary={shownSummary}
+              call={shownCall}
+              contingencia={contingencia}
+              onContingencia={setContingencia}
+            />
           ) : (
             <Suggestions
               data={suggestions}
