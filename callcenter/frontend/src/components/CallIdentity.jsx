@@ -38,7 +38,7 @@ export default function CallIdentity({ saved, onSave, busy }) {
     talkdeskId.trim() !== (saved.talkdesk_call_id || "");
 
   return (
-    <section className="rounded-xl border border-slate-800 bg-slate-900/50 p-2.5">
+    <div>
       <div className="flex items-center gap-2 mb-2">
         <PhoneIncoming className="w-3.5 h-3.5 text-slate-400" />
         <h2 className="text-[12px] font-semibold text-slate-200">Identificação da chamada</h2>
@@ -97,6 +97,6 @@ export default function CallIdentity({ saved, onSave, busy }) {
           {busy ? "A guardar…" : "Guardar"}
         </button>
       </div>
-    </section>
+    </div>
   );
 }

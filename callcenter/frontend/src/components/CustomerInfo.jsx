@@ -74,7 +74,7 @@ export default function CustomerInfo({ saved, onSave, busy, notify }) {
     "mt-0.5 w-full rounded-lg border border-slate-800 bg-slate-950 px-2 py-1 text-[12px] text-slate-200 placeholder:text-slate-600 focus:border-emerald-500/40 focus:outline-none disabled:opacity-60";
 
   return (
-    <section className="rounded-xl border border-slate-800 bg-slate-900/50 p-2.5">
+    <div className="mt-2 pt-2 border-t border-slate-800/80">
       <div className="flex items-center gap-2 mb-2">
         <Building2 className="w-3.5 h-3.5 text-slate-400" />
         <h2 className="text-[12px] font-semibold text-slate-200">Cliente (Nexus)</h2>
@@ -168,6 +168,6 @@ export default function CustomerInfo({ saved, onSave, busy, notify }) {
           ou colar o texto à mão
         </button>
       )}
-    </section>
+    </div>
   );
 }

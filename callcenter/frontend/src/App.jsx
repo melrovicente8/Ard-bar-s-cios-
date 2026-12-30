@@ -443,13 +443,15 @@ export default function App() {
 
       <main className="relative max-w-7xl mx-auto px-3 py-3 grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_330px]">
         <div className="space-y-3">
-          <CallIdentity saved={identSaved} onSave={saveIdent} busy={savingIdent} />
-          <CustomerInfo
-            saved={clienteSaved}
-            onSave={saveCliente}
-            busy={savingCliente}
-            notify={notify}
-          />
+          <section className="rounded-xl border border-slate-800 bg-slate-900/50 p-2.5">
+            <CallIdentity saved={identSaved} onSave={saveIdent} busy={savingIdent} />
+            <CustomerInfo
+              saved={clienteSaved}
+              onSave={saveCliente}
+              busy={savingCliente}
+              notify={notify}
+            />
+          </section>
           <Transcript
             turns={shownTurns}
             onAddTurn={addTurn}
