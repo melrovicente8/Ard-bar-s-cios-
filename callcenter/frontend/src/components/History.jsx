@@ -11,7 +11,7 @@ function duration(call) {
 
 export default function History({ calls, activeId, onOpen, onDelete }) {
   return (
-    <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-4">
+    <section className="rounded-xl border border-slate-800 bg-slate-900/50 p-3">
       <div className="flex items-center gap-2 mb-3">
         <HistoryIcon className="w-4 h-4 text-slate-400" />
         <h2 className="text-sm font-semibold text-slate-200">Chamadas anteriores</h2>

@@ -95,7 +95,7 @@ export default function Summary({ summary, call }) {
   };
 
   return (
-    <section className="rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.04] p-4">
+    <section className="rounded-xl border border-emerald-500/25 bg-emerald-500/[0.04] p-3">
       <div className="flex items-center justify-between mb-3 gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <FileText className="w-4 h-4 text-emerald-400 shrink-0" />

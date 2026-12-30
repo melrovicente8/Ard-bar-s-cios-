@@ -57,6 +57,8 @@ export function useCallAudio({ callIdRef, onTurn, onError }) {
 
   const upload = useCallback(
     async (kind, blob) => {
+      // À escuta, sem chamada aberta, não vale a pena transcrever (nem gastar IA).
+      if (!callIdRef.current) return;
       const form = new FormData();
       form.append("audio", blob, `excerto${extensionFor(blob.type)}`);
       if (callIdRef.current) form.append("call_id", callIdRef.current);

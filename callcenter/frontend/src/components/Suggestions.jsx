@@ -21,9 +21,9 @@ function SuggestionCard({ suggestion, index }) {
   };
 
   return (
-    <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 hover:border-emerald-500/30 transition-colors">
+    <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-2.5 hover:border-emerald-500/30 transition-colors">
       <div className="flex items-start justify-between gap-2">
-        <p className="text-sm text-slate-100 leading-relaxed">{suggestion.texto}</p>
+        <p className="text-[13px] text-slate-100 leading-snug">{suggestion.texto}</p>
         <button
           type="button"
           onClick={copy}
@@ -43,7 +43,7 @@ function SuggestionCard({ suggestion, index }) {
 export default function Suggestions({ data, loading, onRefresh, disabled }) {
   const sentiment = data?.sentimento || "neutro";
   return (
-    <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-4">
+    <section className="rounded-xl border border-slate-800 bg-slate-900/50 p-3">
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-2">
           <Sparkles className="w-4 h-4 text-amber-400" />

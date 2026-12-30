@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PhoneCall, PhoneOff, Radio } from "lucide-react";
 import { api } from "./lib/api";
+import { beep } from "./lib/beep";
 import { useCallAudio } from "./hooks/useCallAudio";
 import AudioSources from "./components/AudioSources";
 import Transcript from "./components/Transcript";
@@ -114,6 +115,7 @@ export default function App() {
     if (starting) return;
     setStarting(true);
     try {
+      await beep(); // bip antes de a chamada começar
       const created = await api.startCall({});
       callIdRef.current = created.id;
       setCall(created);
@@ -132,10 +134,36 @@ export default function App() {
     }
   }, [notify, refreshHistory, startChannel, starting]);
 
+  // Auscultador ligado à escuta: ao ouvir voz na chamada, arranca sozinho
+  // (bip + microfone + transcrição) sem ninguém carregar em nada.
+  const detection = useRef({ started: 0, fired: false });
+  const resumeAt = useRef(0);
+  useEffect(() => {
+    const emChamada = call?.status === "em_curso";
+    if (emChamada || !active.cliente) {
+      detection.current = { started: 0, fired: false };
+      return;
+    }
+    if (Date.now() < resumeAt.current) return; // pausa depois de terminar a chamada
+    if (level.cliente < 0.1) {
+      detection.current.started = 0;
+      return;
+    }
+    if (!detection.current.started) {
+      detection.current.started = Date.now();
+      return;
+    }
+    if (detection.current.fired) return;
+    if (Date.now() - detection.current.started < 700) return;
+    detection.current.fired = true;
+    startCall();
+  }, [active.cliente, call?.status, level.cliente, startCall]);
+
   const endCall = useCallback(async () => {
     const id = callIdRef.current;
     if (!id || ending) return;
     setEnding(true);
+    resumeAt.current = Date.now() + 5000;
     stopAll();
     try {
       const data = await api.endCall(id);
@@ -184,16 +212,16 @@ export default function App() {
       <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(60%_50%_at_50%_0%,rgba(16,185,129,0.10),transparent_70%)]" />
 
       <header className="relative border-b border-slate-800/80 bg-slate-950/80 backdrop-blur">
-        <div className="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/30 grid place-items-center">
-              <Radio className="w-4 h-4 text-emerald-400" />
+        <div className="max-w-7xl mx-auto px-3 py-2 flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center gap-2">
+            <div className="w-7 h-7 rounded-lg bg-emerald-500/15 border border-emerald-500/30 grid place-items-center">
+              <Radio className="w-3.5 h-3.5 text-emerald-400" />
             </div>
             <div>
-              <h1 className="text-[15px] font-semibold leading-tight text-slate-100">
+              <h1 className="text-[13px] font-semibold leading-tight text-slate-100">
                 Call Center Copilot
               </h1>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[10px] text-slate-500 hidden sm:block">
                 Ouve, transcreve, sugere e resume a chamada
               </p>
             </div>
@@ -215,7 +243,7 @@ export default function App() {
                 type="button"
                 onClick={endCall}
                 disabled={ending}
-                className="flex items-center gap-2 rounded-xl bg-red-500/90 hover:bg-red-500 px-3.5 py-2 text-sm font-medium text-white disabled:opacity-60"
+                className="flex items-center gap-1.5 rounded-lg bg-red-500/90 hover:bg-red-500 px-3 py-1.5 text-[13px] font-medium text-white disabled:opacity-60"
               >
                 <PhoneOff className="w-4 h-4" />
                 {ending ? "A resumir…" : "Terminar e resumir"}
@@ -225,7 +253,7 @@ export default function App() {
                 type="button"
                 onClick={startCall}
                 disabled={starting}
-                className="flex items-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 px-3.5 py-2 text-sm font-semibold text-emerald-950 disabled:opacity-60"
+                className="flex items-center gap-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 px-3 py-1.5 text-[13px] font-semibold text-emerald-950 disabled:opacity-60"
               >
                 <PhoneCall className="w-4 h-4" />
                 {starting ? "A preparar…" : "Iniciar chamada"}
@@ -244,8 +272,8 @@ export default function App() {
         </div>
       )}
 
-      <main className="relative max-w-7xl mx-auto px-4 py-4 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
-        <div className="space-y-4">
+      <main className="relative max-w-7xl mx-auto px-3 py-3 grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_330px]">
+        <div className="space-y-3">
           <AudioSources
             active={active}
             level={level}
@@ -253,6 +281,7 @@ export default function App() {
             stopChannel={stopChannel}
             hasCall={inCall}
             onStartCall={startCall}
+            listening={active.cliente && !inCall}
           />
           <Transcript
             turns={shownTurns}
@@ -263,7 +292,7 @@ export default function App() {
           />
         </div>
 
-        <aside className="space-y-4">
+        <aside className="space-y-3">
           {shownSummary ? (
             <Summary summary={shownSummary} call={shownCall} />
           ) : (
