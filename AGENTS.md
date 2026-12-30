@@ -114,6 +114,17 @@ encaminhamentos POPR/PIFE, contactos). Cada bloco começado por `## ` é uma ent
   feita: sem credenciais no dashboard, os campos são preenchidos à mão no cartão
   «Identificação da chamada».
 
+## Dados do cliente (Nexus)
+
+- O Nexus (`nexus.corp.e-redes.pt`) é uma página interna da E-Redes: a app e o sandbox não
+  têm acesso a ela. Os dados chegam copiados do browser do agente.
+- No cartão «Cliente (Nexus)», «Colar do Nexus» lê a área de transferência e «ou colar o
+  texto à mão» abre a caixa para colar. `POST /api/cliente/extrair` manda o texto ao Gemini e
+  devolve `cliente_nome`, `cliente_pn`, `cliente_morada`; `PATCH /api/calls/{id}/cliente`
+  guarda-os na chamada.
+- Esses dados entram no prompt das sugestões e da ficha/resumo. O nome do cliente é o do
+  titular do contrato: não é usado como nome do interlocutor sem a chamada o confirmar.
+
 ## Como verificar
 
 - API: `curl localhost:8000/api/health` → `{"ok":true,"ai":true,...}`

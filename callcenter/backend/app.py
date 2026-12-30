@@ -190,6 +190,9 @@ class CallIn(BaseModel):
     customer_name: Optional[str] = None
     numero_contacto: Optional[str] = None
     talkdesk_call_id: Optional[str] = None
+    cliente_nome: Optional[str] = None
+    cliente_pn: Optional[str] = None
+    cliente_morada: Optional[str] = None
 
 
 class IdentificacaoIn(BaseModel):
@@ -197,6 +200,18 @@ class IdentificacaoIn(BaseModel):
 
     numero_contacto: Optional[str] = None
     talkdesk_call_id: Optional[str] = None
+
+
+class ClienteIn(BaseModel):
+    """Dados do cliente copiados da aplicação Nexus (nome, PN, morada)."""
+
+    cliente_nome: Optional[str] = None
+    cliente_pn: Optional[str] = None
+    cliente_morada: Optional[str] = None
+
+
+class TextoIn(BaseModel):
+    texto: str
 
 
 class CallOut(BaseModel):
@@ -208,6 +223,9 @@ class CallOut(BaseModel):
     customer_name: Optional[str] = None
     numero_contacto: Optional[str] = ""
     talkdesk_call_id: Optional[str] = ""
+    cliente_nome: Optional[str] = ""
+    cliente_pn: Optional[str] = ""
+    cliente_morada: Optional[str] = ""
     transcript: List[dict] = []
     summary: Optional[dict] = None
 
@@ -239,6 +257,13 @@ def normalize_ficha(raw: Optional[dict], call_id: str) -> dict:
     if not ficha["nome_interlocutor"] and isinstance(raw.get("nome_relacionamento"), str):
         ficha["nome_interlocutor"] = raw["nome_relacionamento"].strip()
     return ficha
+
+
+def cliente_texto(call: dict) -> str:
+    """Dados do cliente copiados do Nexus, numa linha (nome · PN · morada)."""
+    pn = (call.get("cliente_pn") or "").strip()
+    partes = [call.get("cliente_nome"), f"PN {pn}" if pn else None, call.get("cliente_morada")]
+    return " · ".join(p.strip() for p in partes if isinstance(p, str) and p.strip())
 
 
 def transcript_text(turns: List[dict], limit: int = 40) -> str:
@@ -324,6 +349,9 @@ async def create_call(payload: CallIn):
         "customer_name": payload.customer_name or "Cliente",
         "numero_contacto": clean_number(payload.numero_contacto),
         "talkdesk_call_id": (payload.talkdesk_call_id or "").strip(),
+        "cliente_nome": (payload.cliente_nome or "").strip(),
+        "cliente_pn": (payload.cliente_pn or "").strip(),
+        "cliente_morada": (payload.cliente_morada or "").strip(),
         "transcript": [],
         "summary": None,
     }
@@ -351,6 +379,59 @@ async def set_identificacao(call_id: str, payload: IdentificacaoIn):
         "ok": True,
         "numero_contacto": call.get("numero_contacto", ""),
         "talkdesk_call_id": call.get("talkdesk_call_id", ""),
+    }
+
+
+@app.patch("/api/calls/{call_id}/cliente")
+async def set_cliente(call_id: str, payload: ClienteIn):
+    """Guarda os dados do cliente (nome, PN, morada) copiados do Nexus."""
+    await get_call(call_id)
+    update = {}
+    for field in ("cliente_nome", "cliente_pn", "cliente_morada"):
+        value = getattr(payload, field)
+        if value is not None:
+            update[field] = value.strip()
+    if update:
+        await db.calls.update_one({"id": call_id}, {"$set": update})
+    call = await get_call(call_id)
+    return {
+        "ok": True,
+        "cliente_nome": call.get("cliente_nome", ""),
+        "cliente_pn": call.get("cliente_pn", ""),
+        "cliente_morada": call.get("cliente_morada", ""),
+    }
+
+
+@app.post("/api/cliente/extrair")
+async def extrair_cliente(payload: TextoIn):
+    """Lê o texto copiado da página do cliente no Nexus e devolve nome, PN e morada."""
+    texto = (payload.texto or "").strip()
+    if len(texto) < 5:
+        raise HTTPException(status_code=422, detail="Cola a ficha do cliente do Nexus.")
+    prompt = f"""És um assistente que lê texto copiado da aplicação interna de atendimento
+(E-Redes / Nexus) e extrai os dados do cliente.
+
+TEXTO COPIADO:
+\"\"\"
+{texto[:6000]}
+\"\"\"
+
+Devolve APENAS JSON válido, sem markdown, com esta forma:
+{{"nome": "nome do cliente (titular do contrato), ou ''",
+  "pn": "código do PN / ponto de entrega (ex.: PT0002000…), ou ''",
+  "morada": "morada completa numa só linha, ou ''"}}
+
+Regras: copia os valores tal como aparecem no texto, sem inventar nem completar.
+Se um dado não estiver no texto, devolve string vazia nesse campo."""
+    raw = await gemini(prompt)
+    try:
+        data = clean_json(raw)
+    except (ValueError, json.JSONDecodeError):
+        raise HTTPException(status_code=502, detail="Não consegui ler os dados do cliente.")
+    return {
+        "cliente_nome": (data.get("nome") or "").strip(),
+        "cliente_pn": (data.get("pn") or "").strip(),
+        "cliente_morada": (data.get("morada") or "").strip(),
     }
 
 
@@ -396,6 +477,9 @@ BIBLIOGRAFIA DE ATENDIMENTO (usa só o que se aplicar; não inventes valores nem
 RESPOSTAS QUE ESTE AGENTE JÁ DEU (aprende com elas: segue o mesmo estilo, tom e fórmulas):
 {estilo or "(ainda sem respostas registadas)"}
 
+DADOS DO CLIENTE (copiados do Nexus; é o titular do contrato e pode não ser quem fala):
+{cliente_texto(call) or "(não preenchido)"}
+
 Devolve APENAS JSON válido, sem markdown, com esta forma:
 {{"sugestoes": [{{"texto": "frase pronta a dizer pelo agente", "porque": "motivo em 6 palavras"}}],
   "sentimento": "positivo|neutro|negativo",
@@ -428,7 +512,7 @@ anteriores dele como modelo de estilo. Não inventes dados (preços, prazos, nom
     return result
 
 
-async def build_summary(turns: List[dict], call_id: str) -> dict:
+async def build_summary(turns: List[dict], call_id: str, cliente: str = "") -> dict:
     """Preenche a ficha de contacto e o resumo a partir da transcrição."""
     referencia = kb_context(transcript_text(turns, limit=400))
     prompt = f"""És um assistente que preenche a ficha de contacto de uma chamada de call center,
@@ -466,7 +550,11 @@ Quem fala com o agente é o interlocutor e pode NÃO ser o titular do contrato (
 sempre o nome do interlocutor tal como é dito (primeiro e último nome) e a relação dele com o
 TT. Se for o próprio titular, escreve em relacao_tt "Titular do contrato (TT)". Se a relação
 não for dita na chamada, deixa relacao_tt como ''. Não confundas o titular do contrato com o
-interlocutor nem inventes nomes ou parentescos.
+interlocutor nem inventes nomes ou parentescos. O nome que vem nos dados do cliente é o do
+titular: só o usa como interlocutor se a chamada o confirmar.
+
+DADOS DO CLIENTE (do Nexus; é o titular do contrato e não é necessariamente o interlocutor):
+{cliente or "(não preenchido)"}
 
 BIBLIOGRAFIA DE ATENDIMENTO (para acertar valores, procedimentos e encaminhamentos):
 {referencia or "(sem referência aplicável)"}
@@ -496,7 +584,7 @@ async def draft_ficha(call_id: str):
     turns = call.get("transcript", [])
     if not turns:
         raise HTTPException(status_code=422, detail="Ainda não há falas para preencher a ficha.")
-    summary = await build_summary(turns, call_id)
+    summary = await build_summary(turns, call_id, cliente_texto(call))
     await db.calls.update_one(
         {"id": call_id},
         {"$set": {"draft": {"summary": summary, "turn_count": len(turns)}}},
@@ -516,7 +604,7 @@ async def end_call(call_id: str):
     if draft.get("summary") and draft.get("turn_count") == len(turns):
         summary = draft["summary"]
     else:
-        summary = await build_summary(turns, call_id)
+        summary = await build_summary(turns, call_id, cliente_texto(call))
 
     ended_at = now_iso()
     await db.calls.update_one(

@@ -25,6 +25,10 @@ export const api = {
     req("/calls", { method: "POST", body: JSON.stringify(payload) }),
   setIdentificacao: (id, payload) =>
     req(`/calls/${id}/identificacao`, { method: "PATCH", body: JSON.stringify(payload) }),
+  setCliente: (id, payload) =>
+    req(`/calls/${id}/cliente`, { method: "PATCH", body: JSON.stringify(payload) }),
+  extrairCliente: (texto) =>
+    req("/cliente/extrair", { method: "POST", body: JSON.stringify({ texto }) }),
   addTurn: (id, turn) =>
     req(`/calls/${id}/turns`, { method: "POST", body: JSON.stringify(turn) }),
   suggest: (id) => req(`/calls/${id}/suggest`, { method: "POST" }),

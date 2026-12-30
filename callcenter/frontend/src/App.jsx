@@ -7,6 +7,7 @@ import { beep, beepEnd } from "./lib/beep";
 import { useCallAudio } from "./hooks/useCallAudio";
 import AudioSources from "./components/AudioSources";
 import CallIdentity from "./components/CallIdentity";
+import CustomerInfo from "./components/CustomerInfo";
 import Transcript from "./components/Transcript";
 import Suggestions from "./components/Suggestions";
 import Summary from "./components/Summary";
@@ -36,6 +37,12 @@ export default function App() {
   const [aiReady, setAiReady] = useState(true);
   const [pendingIdent, setPendingIdent] = useState({ numero_contacto: "", talkdesk_call_id: "" });
   const [savingIdent, setSavingIdent] = useState(false);
+  const [pendingCliente, setPendingCliente] = useState({
+    cliente_nome: "",
+    cliente_pn: "",
+    cliente_morada: "",
+  });
+  const [savingCliente, setSavingCliente] = useState(false);
 
   const callIdRef = useRef(null);
   const lastSuggestAt = useRef(0);
@@ -152,7 +159,7 @@ export default function App() {
     setStarting(true);
     try {
       await beep(); // bip antes de a chamada começar
-      const created = await api.startCall({ ...pendingIdent });
+      const created = await api.startCall({ ...pendingIdent, ...pendingCliente });
       callIdRef.current = created.id;
       setCall(created);
       setTurns([]);
@@ -170,7 +177,7 @@ export default function App() {
     } finally {
       setStarting(false);
     }
-  }, [notify, pendingIdent, refreshHistory, startChannel, starting]);
+  }, [notify, pendingCliente, pendingIdent, refreshHistory, startChannel, starting]);
 
   // Auscultador ligado à escuta: ao ouvir voz na chamada, arranca sozinho
   // (bip + microfone + transcrição) sem ninguém carregar em nada.
@@ -280,6 +287,43 @@ export default function App() {
     [inCall, notify, refreshHistory, shownCall?.id],
   );
 
+  // Dados do cliente copiados do Nexus: ficam na chamada e alimentam as sugestões e a ficha.
+  const clienteSaved = shownCall
+    ? {
+        cliente_nome: shownCall.cliente_nome || "",
+        cliente_pn: shownCall.cliente_pn || "",
+        cliente_morada: shownCall.cliente_morada || "",
+      }
+    : pendingCliente;
+
+  const saveCliente = useCallback(
+    async (payload) => {
+      const targetId = inCall ? callIdRef.current : shownCall?.id;
+      if (!targetId) {
+        setPendingCliente(payload);
+        return;
+      }
+      setSavingCliente(true);
+      try {
+        const data = await api.setCliente(targetId, payload);
+        const clean = {
+          cliente_nome: data.cliente_nome || "",
+          cliente_pn: data.cliente_pn || "",
+          cliente_morada: data.cliente_morada || "",
+        };
+        setPendingCliente(clean);
+        if (inCall) setCall((prev) => (prev ? { ...prev, ...clean } : prev));
+        else setViewing((prev) => (prev ? { ...prev, ...clean } : prev));
+        refreshHistory();
+      } catch (err) {
+        notify(err.message);
+      } finally {
+        setSavingCliente(false);
+      }
+    },
+    [inCall, notify, refreshHistory, shownCall?.id],
+  );
+
   const headerStatus = useMemo(() => {
     if (inCall) return { label: "Em chamada", tone: "text-emerald-400", dot: "bg-emerald-400" };
     if (summary) return { label: "Chamada terminada", tone: "text-slate-300", dot: "bg-slate-500" };
@@ -374,6 +418,12 @@ export default function App() {
       <main className="relative max-w-7xl mx-auto px-3 py-3 grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_330px]">
         <div className="space-y-3">
           <CallIdentity saved={identSaved} onSave={saveIdent} busy={savingIdent} />
+          <CustomerInfo
+            saved={clienteSaved}
+            onSave={saveCliente}
+            busy={savingCliente}
+            notify={notify}
+          />
           <AudioSources
             active={active}
             level={level}
