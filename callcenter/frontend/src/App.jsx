@@ -545,18 +545,18 @@ export default function App() {
               {dadosAbertos ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
             </button>
 
-            {dadosAbertos ? (
-              <>
-                <CallIdentity saved={identSaved} onSave={saveIdent} busy={savingIdent} />
-                <CustomerInfo
-                  saved={clienteSaved}
-                  onSave={saveCliente}
-                  busy={savingCliente}
-                  notify={notify}
-                  getCapture={getCapture}
-                />
-              </>
-            ) : (
+            {/* Fica montado mesmo recolhido: a leitura do separador do Nexus continua. */}
+            <div className={dadosAbertos ? "" : "hidden"}>
+              <CallIdentity saved={identSaved} onSave={saveIdent} busy={savingIdent} />
+              <CustomerInfo
+                saved={clienteSaved}
+                onSave={saveCliente}
+                busy={savingCliente}
+                notify={notify}
+                getCapture={getCapture}
+              />
+            </div>
+            {!dadosAbertos && (
               <div className="flex items-center gap-2 pr-7 text-[11px] text-slate-400">
                 <PhoneIncoming className="w-3.5 h-3.5 text-slate-500" />
                 <span className="font-mono text-slate-300">

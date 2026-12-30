@@ -154,6 +154,10 @@ encaminhamentos POPR/PIFE, contactos). Cada bloco começado por `## ` é uma ent
   texto à mão» abre a caixa para colar. `POST /api/cliente/extrair` manda o texto ao Gemini e
   devolve `cliente_nome`, `cliente_pn`, `cliente_morada`; `PATCH /api/calls/{id}/cliente`
   guarda-os na chamada.
+- A leitura é automática: com o auscultador/separador partilhado, `CustomerInfo` tira um
+  fotograma e chama `POST /api/cliente/ecra?ia=0` a cada 12 s (só as regras do OCR — a IA é
+  reservada ao botão, para não gastar a quota do Gemini), preenche os campos vazios e guarda-os
+  na chamada. O cartão recolhido continua a ler: `CustomerInfo` fica montado, escondido por CSS.
 - «Ler do ecrã» tira uma fotografia ao separador partilhado e lê-a por OCR
   (`callcenter/backend/ocr.py`, tesseract `por` na imagem): procura os rótulos Nome/Morada e o
   padrão `PT…` do PN. A IA melhora a separação quando está disponível; sem quota ficam as regras.

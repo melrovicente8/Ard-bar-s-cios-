@@ -526,8 +526,12 @@ Se um dado não estiver no texto, devolve string vazia nesse campo."""
 
 
 @app.post("/api/cliente/ecra")
-async def ler_ecra(imagem: UploadFile = File(...)):
-    """Lê a fotografia do separador partilhado (Nexus) e extrai nome, PN e morada."""
+async def ler_ecra(imagem: UploadFile = File(...), ia: bool = True):
+    """Lê a fotografia do separador partilhado (Nexus) e extrai nome, PN e morada.
+
+    `ia=0` devolve só o que as regras do OCR encontram — é o que a leitura
+    automática usa, para não gastar a quota do Gemini de 12 em 12 segundos.
+    """
     raw = await imagem.read()
     if len(raw) < 2000:
         raise HTTPException(status_code=422, detail="A imagem do separador veio vazia.")
@@ -544,7 +548,7 @@ async def ler_ecra(imagem: UploadFile = File(...)):
 
     dados = nexus_ocr.campos(texto)
     # Se a IA estiver disponível, ela separa melhor os campos; se não, ficam as regras.
-    if GEMINI_API_KEY and not gemini_em_baixa():
+    if ia and GEMINI_API_KEY and not gemini_em_baixa():
         try:
             ia = await extrair_cliente(TextoIn(texto=texto[:6000]))
             dados = {campo: ia.get(campo) or valor for campo, valor in dados.items()}

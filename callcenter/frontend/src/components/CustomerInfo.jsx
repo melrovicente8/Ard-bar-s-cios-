@@ -1,6 +1,53 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Building2, ClipboardPaste, ScanLine } from "lucide-react";
 import { api } from "../lib/api";
+
+// Tira uma fotografia ao separador partilhado — é o único acesso que o browser dá
+// ao conteúdo do Nexus.
+async function fotograma(capture) {
+  const video = document.createElement("video");
+  video.muted = true;
+  video.srcObject = new MediaStream(capture.getVideoTracks());
+  await video.play();
+  // Um separador acabado de partilhar demora a dar o primeiro fotograma.
+  for (let i = 0; i < 20 && !video.videoWidth; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  if (!video.videoWidth) {
+    video.pause();
+    video.srcObject = null;
+    return null;
+  }
+  const canvas = document.createElement("canvas");
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  canvas.getContext("2d").drawImage(video, 0, 0);
+  video.pause();
+  video.srcObject = null;
+  return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
+}
+
+// Junta o que já está guardado com o que foi lido. Devolve null quando não há nada
+// de novo. Um PN diferente significa outro cliente: aí os três campos são trocados.
+function juntarDados(atual, dados) {
+  const nome = atual.cliente_nome || "";
+  const pn = atual.cliente_pn || "";
+  const morada = atual.cliente_morada || "";
+  const outroCliente = Boolean(dados.cliente_pn) && Boolean(pn) && dados.cliente_pn !== pn;
+  const novo = {
+    cliente_nome: nome && !outroCliente ? nome : dados.cliente_nome || nome,
+    cliente_pn: pn && !outroCliente ? pn : dados.cliente_pn || pn,
+    cliente_morada: morada && !outroCliente ? morada : dados.cliente_morada || morada,
+  };
+  if (
+    novo.cliente_nome === nome &&
+    novo.cliente_pn === pn &&
+    novo.cliente_morada === morada
+  ) {
+    return null;
+  }
+  return novo;
+}
 
 // Dados do cliente copiados da aplicação Nexus (nome, PN, morada).
 // O Nexus é uma página interna: a app não a abre, por isso os dados são copiados
@@ -12,12 +59,64 @@ export default function CustomerInfo({ saved, onSave, busy, notify, getCapture }
   const [texto, setTexto] = useState("");
   const [mostrarTexto, setMostrarTexto] = useState(false);
   const [aColar, setAColar] = useState(false);
+  const [estado, setEstado] = useState(""); // "" | "a-ler" | "lido"
+  const savedRef = useRef(saved);
+  const ocupadoRef = useRef(false);
+
+  useEffect(() => {
+    savedRef.current = saved;
+  }, [saved]);
+
+  useEffect(() => {
+    ocupadoRef.current = aColar || busy;
+  }, [aColar, busy]);
 
   useEffect(() => {
     setNome(saved.cliente_nome || "");
     setPn(saved.cliente_pn || "");
     setMorada(saved.cliente_morada || "");
   }, [saved.cliente_nome, saved.cliente_pn, saved.cliente_morada]);
+
+  // O separador do Nexus fica associado: enquanto estiver partilhado, a app lê-o
+  // sozinha e preenche o nome, o PN e a morada sem ser preciso carregar em nada.
+  useEffect(() => {
+    let parado = false;
+    let timer = null;
+    const passo = async () => {
+      if (parado) return;
+      const capture = getCapture?.("cliente");
+      if (!capture?.getVideoTracks?.().length) {
+        timer = setTimeout(passo, 2000); // auscultador desligado: espera por ele
+        return;
+      }
+      if (!ocupadoRef.current) {
+        setEstado("a-ler");
+        try {
+          const imagem = await fotograma(capture);
+          // Leitura automática sem IA: as regras chegam e não gastam a quota do Gemini.
+          const dados = imagem ? await api.lerEcra(imagem, false) : null;
+          const novo = dados ? juntarDados(savedRef.current || {}, dados) : null;
+          if (novo) {
+            setNome(novo.cliente_nome);
+            setPn(novo.cliente_pn);
+            setMorada(novo.cliente_morada);
+            onSave(novo);
+            setEstado("lido");
+          } else {
+            setEstado("");
+          }
+        } catch {
+          setEstado(""); // sem texto no ecrã ou OCR indisponível: tenta mais tarde
+        }
+      }
+      if (!parado) timer = setTimeout(passo, 12000);
+    };
+    timer = setTimeout(passo, 800);
+    return () => {
+      parado = true;
+      clearTimeout(timer);
+    };
+  }, [getCapture, onSave]);
 
   const guardar = () => {
     const payload = {
@@ -70,22 +169,6 @@ export default function CustomerInfo({ saved, onSave, busy, notify, getCapture }
     if (event.key === "Enter") event.currentTarget.blur();
   };
 
-  // Tira uma fotografia ao separador partilhado e lê os dados do cliente nela.
-  const fotograma = async (capture) => {
-    const video = document.createElement("video");
-    video.muted = true;
-    video.srcObject = new MediaStream(capture.getVideoTracks());
-    await video.play();
-    await new Promise((resolve) => setTimeout(resolve, 500)); // deixa chegar a imagem
-    const canvas = document.createElement("canvas");
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    canvas.getContext("2d").drawImage(video, 0, 0);
-    video.pause();
-    video.srcObject = null;
-    return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
-  };
-
   const lerEcra = async () => {
     const capture = getCapture?.("cliente");
     if (!capture?.getVideoTracks?.().length) {
@@ -94,7 +177,12 @@ export default function CustomerInfo({ saved, onSave, busy, notify, getCapture }
     }
     setAColar(true);
     try {
-      const dados = await api.lerEcra(await fotograma(capture));
+      const imagem = await fotograma(capture);
+      if (!imagem) {
+        notify?.("Ainda não consigo ver o separador partilhado — tenta outra vez.", "error");
+        return;
+      }
+      const dados = await api.lerEcra(imagem);
       const achou = dados.cliente_nome || dados.cliente_pn || dados.cliente_morada;
       if (!achou) {
         notify?.("Não encontrei o nome, PN ou morada na imagem. Tenta com o separador à vista.", "error");
@@ -119,6 +207,9 @@ export default function CustomerInfo({ saved, onSave, busy, notify, getCapture }
       <div className="flex items-center gap-2 mb-2">
         <Building2 className="w-3.5 h-3.5 text-slate-400" />
         <h2 className="text-[12px] font-semibold text-slate-200">Cliente (Nexus)</h2>
+        <span className="text-[10px] text-slate-500">
+          {estado === "a-ler" ? "a ler o separador…" : estado === "lido" ? "lido do separador" : ""}
+        </span>
         <div className="ml-auto flex items-center gap-1">
           <button
             type="button"

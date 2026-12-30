@@ -28,10 +28,10 @@ export const api = {
     req(`/calls/${id}/cliente`, { method: "PATCH", body: JSON.stringify(payload) }),
   extrairCliente: (texto) =>
     req("/cliente/extrair", { method: "POST", body: JSON.stringify({ texto }) }),
-  lerEcra: (imagem) => {
+  lerEcra: (imagem, ia = true) => {
     const form = new FormData();
     form.append("imagem", imagem, "separador.jpg");
-    return req("/cliente/ecra", { method: "POST", body: form });
+    return req(`/cliente/ecra?ia=${ia ? 1 : 0}`, { method: "POST", body: form });
   },
   addTurn: (id, turn) =>
     req(`/calls/${id}/turns`, { method: "POST", body: JSON.stringify(turn) }),
