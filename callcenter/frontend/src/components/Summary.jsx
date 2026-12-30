@@ -182,6 +182,12 @@ export default function Summary({ summary, call }) {
           <p className="text-[12px] text-slate-200 leading-relaxed">{summary.resumo}</p>
         </div>
       )}
+
+      {summary.referencias?.length > 0 && (
+        <p className="mt-2 text-[10px] text-slate-500 leading-snug" title={summary.referencias.join(" · ")}>
+          Bibliografia: {summary.referencias.join(" · ")}
+        </p>
+      )}
     </section>
   );
 }

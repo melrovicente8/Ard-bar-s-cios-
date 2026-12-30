@@ -62,6 +62,20 @@ ficheiro ter cabeçalho próprio.
 Canais: `agente` = `getUserMedia`; `cliente` = `getDisplayMedia` (é preciso escolher um
 separador e ligar «partilhar áudio do separador»).
 
+## Bibliografia de atendimento
+
+`callcenter/backend/knowledge/atendimento.md` é a base de conhecimento (procedimentos, valores,
+encaminhamentos POPR/PIFE, contactos). Cada bloco começado por `## ` é uma entrada pesquisável.
+
+- `callcenter/backend/knowledge.py` lê o ficheiro no arranque e faz pesquisa por palavras
+  (`search`, `context`, `titles`).
+- As secções mais relevantes entram no prompt de `/api/calls/{id}/suggest` e
+  `/api/calls/{id}/end`, e os títulos usados voltam em `referencias` (sugestões e ficha).
+- `GET /api/knowledge?q=selagem` devolve as secções; sem `q` devolve só os títulos.
+- No ecrã, o cartão «Bibliografia» pesquisa essa base e as sugestões mostram `Base: …`.
+- Para acrescentar conteúdo, basta juntar um novo bloco `## Título` ao ficheiro — o backend
+  recarrega com o `--reload`.
+
 ## Como verificar
 
 - API: `curl localhost:8000/api/health` → `{"ok":true,"ai":true,...}`

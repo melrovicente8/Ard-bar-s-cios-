@@ -26,6 +26,7 @@ export const api = {
   addTurn: (id, turn) =>
     req(`/calls/${id}/turns`, { method: "POST", body: JSON.stringify(turn) }),
   suggest: (id) => req(`/calls/${id}/suggest`, { method: "POST" }),
+  searchKnowledge: (q) => req(`/knowledge?q=${encodeURIComponent(q)}`),
   endCall: (id) => req(`/calls/${id}/end`, { method: "POST" }),
   deleteCall: (id) => req(`/calls/${id}`, { method: "DELETE" }),
 };

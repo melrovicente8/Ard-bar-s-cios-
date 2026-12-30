@@ -8,6 +8,7 @@ import Transcript from "./components/Transcript";
 import Suggestions from "./components/Suggestions";
 import Summary from "./components/Summary";
 import History from "./components/History";
+import Knowledge from "./components/Knowledge";
 
 const formatClock = (seconds) => {
   const m = String(Math.floor(seconds / 60)).padStart(2, "0");
@@ -306,6 +307,8 @@ export default function App() {
               disabled={!inCall}
             />
           )}
+
+          <Knowledge />
 
           <History
             calls={history}

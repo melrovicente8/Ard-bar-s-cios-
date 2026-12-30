@@ -100,6 +100,15 @@ export default function Suggestions({ data, loading, onRefresh, disabled }) {
               <p className="text-[12px] text-amber-100">{data.proximo_passo}</p>
             </div>
           )}
+
+          {data.referencias?.length > 0 && (
+            <p
+              className="text-[10px] text-slate-500 leading-snug"
+              title={data.referencias.join(" · ")}
+            >
+              Base: {data.referencias.join(" · ")}
+            </p>
+          )}
         </div>
       )}
     </section>

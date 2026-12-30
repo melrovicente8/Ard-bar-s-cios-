@@ -21,6 +21,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel
 
+from knowledge import context as kb_context, search as kb_search, titles as kb_titles
+
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("callcenter")
 
@@ -233,6 +235,14 @@ async def health():
     }
 
 
+@app.get("/api/knowledge")
+async def read_knowledge(q: str = "", limit: int = 3):
+    """Pesquisa na bibliografia de atendimento (procedimentos, valores, encaminhamentos)."""
+    if not q.strip():
+        return {"secoes": [{"titulo": t, "texto": ""} for t in kb_titles()]}
+    return {"secoes": kb_search(q, limit)}
+
+
 @app.get("/api/calls")
 async def list_calls(limit: int = 30):
     cursor = db.calls.find({}, {"_id": 0}).sort("started_at", -1).limit(limit)
@@ -286,11 +296,15 @@ async def suggest(call_id: str):
     if not turns:
         raise HTTPException(status_code=422, detail="Ainda não há falas para analisar.")
 
+    referencia = kb_context(transcript_text(turns, limit=10))
     prompt = f"""És um copiloto de atendimento telefónico (call center) em português de Portugal.
 Estás a ouvir uma chamada em direto. Ajuda o agente AGORA.
 
 TRANSCRIÇÃO (mais recente no fim):
 {transcript_text(turns)}
+
+BIBLIOGRAFIA DE ATENDIMENTO (usa só o que se aplicar; não inventes valores nem procedimentos):
+{referencia or "(sem referência aplicável)"}
 
 Devolve APENAS JSON válido, sem markdown, com esta forma:
 {{"sugestoes": [{{"texto": "frase pronta a dizer pelo agente", "porque": "motivo em 6 palavras"}}],
@@ -300,7 +314,9 @@ Devolve APENAS JSON válido, sem markdown, com esta forma:
 
 Regras: 3 sugestões, cada uma com no máximo 30 palavras, naturais e educadas,
 adequadas ao que o cliente acabou de dizer. Se o cliente pediu algo concreto,
-uma sugestão deve confirmar o pedido. Não inventes dados (preços, prazos, nomes)."""
+uma sugestão deve confirmar o pedido. Usa os valores e procedimentos da bibliografia
+quando se aplicarem (ex.: compensação de 20 €, selagem 17,04 € + IVA, corte/religação
+29,94–146,10 € + IVA). Não inventes dados (preços, prazos, nomes)."""
 
     raw = await gemini(prompt)
     try:
@@ -314,6 +330,7 @@ uma sugestão deve confirmar o pedido. Não inventes dados (preços, prazos, nom
         "sentimento": data.get("sentimento") or "neutro",
         "proximo_passo": data.get("proximo_passo") or "",
         "alerta": data.get("alerta") or "",
+        "referencias": [s["titulo"] for s in kb_search(transcript_text(turns, limit=10))],
         "gerado_em": now_iso(),
     }
     await db.calls.update_one({"id": call_id}, {"$set": {"last_suggestion": result}})
@@ -327,6 +344,7 @@ async def end_call(call_id: str):
     if not turns:
         raise HTTPException(status_code=422, detail="Não há falas para resumir.")
 
+    referencia = kb_context(transcript_text(turns, limit=400))
     prompt = f"""És um assistente que preenche a ficha de contacto de uma chamada de call center,
 em português de Portugal. A ficha serve para registar o atendimento na aplicação de registo de contactos.
 
@@ -364,6 +382,9 @@ TT. Se for o próprio titular, escreve em relacao_tt "Titular do contrato (TT)".
 não for dita na chamada, deixa relacao_tt como ''. Não confundas o titular do contrato com o
 interlocutor nem inventes nomes ou parentescos.
 
+BIBLIOGRAFIA DE ATENDIMENTO (para acertar valores, procedimentos e encaminhamentos):
+{referencia or "(sem referência aplicável)"}
+
 TRANSCRIÇÃO:
 {transcript_text(turns, limit=400)}"""
 
@@ -377,6 +398,7 @@ TRANSCRIÇÃO:
         "ficha": normalize_ficha(data.get("ficha"), call_id),
         "resumo": (data.get("resumo") or "").strip(),
         "sentimento": data.get("sentimento") or "neutro",
+        "referencias": [s["titulo"] for s in kb_search(transcript_text(turns, limit=400))],
     }
     summary["gerado_em"] = now_iso()
     ended_at = now_iso()
