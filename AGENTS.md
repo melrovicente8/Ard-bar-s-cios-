@@ -144,6 +144,10 @@ encaminhamentos POPR/PIFE, contactos). Cada bloco começado por `## ` é uma ent
   texto à mão» abre a caixa para colar. `POST /api/cliente/extrair` manda o texto ao Gemini e
   devolve `cliente_nome`, `cliente_pn`, `cliente_morada`; `PATCH /api/calls/{id}/cliente`
   guarda-os na chamada.
+- «Ler do ecrã» tira uma fotografia ao separador partilhado e lê-a por OCR
+  (`callcenter/backend/ocr.py`, tesseract `por` na imagem): procura os rótulos Nome/Morada e o
+  padrão `PT…` do PN. A IA melhora a separação quando está disponível; sem quota ficam as regras.
+  O browser não deixa ler o conteúdo do separador, por isso é a imagem que é lida.
 - Esses dados entram no prompt das sugestões e da ficha/resumo. O nome do cliente é o do
   titular do contrato: não é usado como nome do interlocutor sem a chamada o confirmar.
 

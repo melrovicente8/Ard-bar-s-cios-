@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from typing import List, Literal, Optional
 
 import httpx
+import ocr as nexus_ocr
 import talkdesk as td
 import transcriber as whisper
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
@@ -522,6 +523,35 @@ Se um dado não estiver no texto, devolve string vazia nesse campo."""
         "cliente_pn": (data.get("pn") or "").strip(),
         "cliente_morada": (data.get("morada") or "").strip(),
     }
+
+
+@app.post("/api/cliente/ecra")
+async def ler_ecra(imagem: UploadFile = File(...)):
+    """Lê a fotografia do separador partilhado (Nexus) e extrai nome, PN e morada."""
+    raw = await imagem.read()
+    if len(raw) < 2000:
+        raise HTTPException(status_code=422, detail="A imagem do separador veio vazia.")
+    try:
+        texto = nexus_ocr.ler(raw)
+    except (RuntimeError, subprocess.SubprocessError) as exc:
+        log.warning("OCR falhou: %s", exc)
+        raise HTTPException(status_code=503, detail="Não consegui ler a imagem do separador.")
+    if len(texto.strip()) < 5:
+        raise HTTPException(
+            status_code=422,
+            detail="Não encontrei texto na imagem. Partilha o separador do Nexus e tenta outra vez.",
+        )
+
+    dados = nexus_ocr.campos(texto)
+    # Se a IA estiver disponível, ela separa melhor os campos; se não, ficam as regras.
+    if GEMINI_API_KEY and not gemini_em_baixa():
+        try:
+            ia = await extrair_cliente(TextoIn(texto=texto[:6000]))
+            dados = {campo: ia.get(campo) or valor for campo, valor in dados.items()}
+        except HTTPException as exc:
+            if exc.status_code == 503:
+                marcar_gemini_em_baixa()
+    return {"ok": True, **dados, "texto": texto[:600]}
 
 
 @app.delete("/api/calls/{call_id}")

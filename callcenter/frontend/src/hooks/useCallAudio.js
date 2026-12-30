@@ -25,7 +25,7 @@ function extensionFor(type = "") {
  *  - "cliente": áudio do auscultador / separador partilhado
  * Envia excertos periódicos para /api/transcribe e devolve o texto transcrito.
  */
-export function useCallAudio({ callIdRef, onTurn, onError }) {
+export function useCallAudio({ callIdRef, onTurn, onError, onChannelEnd }) {
   const [active, setActive] = useState({ agente: false, cliente: false });
   const [level, setLevel] = useState({ agente: 0, cliente: 0 });
   const loops = useRef({});
@@ -176,11 +176,15 @@ export function useCallAudio({ callIdRef, onTurn, onError }) {
       stream.getAudioTracks()[0]?.addEventListener("ended", () => {
         if (!loops.current[kind]?.active) return; // paragem pedida por nós
         stopChannel(kind);
+        onChannelEnd?.(kind);
         onError?.("O auscultador desligou-se. Liga outra vez e escolhe o separador com áudio.");
       });
     },
-    [onError, runSegment, startMeter, stopChannel],
+    [onChannelEnd, onError, runSegment, startMeter, stopChannel],
   );
 
-  return { active, level, startChannel, stopChannel, stopAll };
+  // Captura original (com vídeo) — usada para ler a imagem do separador partilhado.
+  const getCapture = useCallback((kind) => loops.current[kind]?.capture || null, []);
+
+  return { active, level, startChannel, stopChannel, stopAll, getCapture };
 }

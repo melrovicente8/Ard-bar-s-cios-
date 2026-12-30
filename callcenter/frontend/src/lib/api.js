@@ -8,10 +8,9 @@ function errorMessage(data, status) {
 }
 
 async function req(path, options = {}) {
-  const res = await fetch(BASE + path, {
-    headers: { "Content-Type": "application/json" },
-    ...options,
-  });
+  const headers =
+    options.body instanceof FormData ? {} : { "Content-Type": "application/json" };
+  const res = await fetch(BASE + path, { headers, ...options });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(errorMessage(data, res.status));
   return data;
@@ -29,6 +28,11 @@ export const api = {
     req(`/calls/${id}/cliente`, { method: "PATCH", body: JSON.stringify(payload) }),
   extrairCliente: (texto) =>
     req("/cliente/extrair", { method: "POST", body: JSON.stringify({ texto }) }),
+  lerEcra: (imagem) => {
+    const form = new FormData();
+    form.append("imagem", imagem, "separador.jpg");
+    return req("/cliente/ecra", { method: "POST", body: form });
+  },
   addTurn: (id, turn) =>
     req(`/calls/${id}/turns`, { method: "POST", body: JSON.stringify(turn) }),
   suggest: (id) => req(`/calls/${id}/suggest`, { method: "POST" }),

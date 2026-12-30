@@ -1,5 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, ClipboardCopy, PhoneCall, PhoneOff, Radio } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  ClipboardCopy,
+  PhoneCall,
+  PhoneIncoming,
+  PhoneOff,
+  Radio,
+  RotateCcw,
+} from "lucide-react";
+import { mascararNumero } from "./lib/numero";
 import { api } from "./lib/api";
 import { fichaText } from "./lib/ficha";
 import { copyText } from "./lib/clipboard";
@@ -44,7 +55,15 @@ export default function App() {
     cliente_morada: "",
   });
   const [savingCliente, setSavingCliente] = useState(false);
-  const [contingencia, setContingencia] = useState(false);
+  // P/C só muda quando o agente o marca — fica guardado entre chamadas e recargas.
+  const [contingencia, setContingencia] = useState(
+    () => localStorage.getItem("cc_contingencia") === "1",
+  );
+  const [auscultadorCaiu, setAuscultadorCaiu] = useState(false);
+  // A identificação e o cliente podem recolher para dar espaço à transcrição.
+  const [dadosAbertos, setDadosAbertos] = useState(
+    () => localStorage.getItem("cc_dados") !== "fechado",
+  );
 
   const callIdRef = useRef(null);
   const lastSuggestAt = useRef(0);
@@ -103,11 +122,47 @@ export default function App() {
     [notify],
   );
 
-  const { active, level, startChannel, stopChannel } = useCallAudio({
+  const onAudioError = useCallback((message) => notify(message), [notify]);
+  const onAudioEnd = useCallback((kind) => {
+    if (kind === "cliente") setAuscultadorCaiu(true);
+  }, []);
+
+  const { active, level, startChannel, stopChannel, getCapture } = useCallAudio({
     callIdRef,
     onTurn: addTurn,
-    onError: (message) => notify(message),
+    onError: onAudioError,
+    onChannelEnd: onAudioEnd,
   });
+
+  useEffect(() => {
+    if (active.cliente) setAuscultadorCaiu(false);
+  }, [active.cliente]);
+
+  const mudarContingencia = useCallback((valor) => {
+    setContingencia(valor);
+    localStorage.setItem("cc_contingencia", valor ? "1" : "0");
+  }, []);
+
+  const alternarDados = () => {
+    setDadosAbertos((aberto) => {
+      localStorage.setItem("cc_dados", aberto ? "fechado" : "aberto");
+      return !aberto;
+    });
+  };
+
+  // Limpa o ecrã para a chamada seguinte (o auscultador fica ligado, à escuta).
+  const novaChamada = useCallback(() => {
+    callIdRef.current = null;
+    setCall(null);
+    setViewing(null);
+    setTurns([]);
+    setSuggestions(null);
+    setSummary(null);
+    setDraft(null);
+    setSeconds(0);
+    draftTurns.current = -1;
+    lastSuggestAt.current = 0;
+  }, []);
 
   const runSuggest = useCallback(async () => {
     const id = callIdRef.current;
@@ -373,7 +428,7 @@ export default function App() {
               <input
                 type="checkbox"
                 checked={contingencia}
-                onChange={(event) => setContingencia(event.target.checked)}
+                onChange={(event) => mudarContingencia(event.target.checked)}
                 className="w-3 h-3 accent-emerald-500"
               />
               P/C
@@ -422,19 +477,49 @@ export default function App() {
                 </button>
               </>
             ) : (
-              <button
-                type="button"
-                onClick={startCall}
-                disabled={starting}
-                className="flex items-center gap-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 px-3 py-1.5 text-[13px] font-semibold text-emerald-950 disabled:opacity-60"
-              >
-                <PhoneCall className="w-4 h-4" />
-                {starting ? "A preparar…" : "Iniciar chamada"}
-              </button>
+              <>
+                {(call || viewing || summary) && (
+                  <button
+                    type="button"
+                    onClick={novaChamada}
+                    title="Limpar o ecrã e preparar uma nova chamada"
+                    className="flex items-center gap-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 text-[12px] text-slate-200"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Nova chamada
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={startCall}
+                  disabled={starting}
+                  className="flex items-center gap-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 px-3 py-1.5 text-[13px] font-semibold text-emerald-950 disabled:opacity-60"
+                >
+                  <PhoneCall className="w-4 h-4" />
+                  {starting ? "A preparar…" : "Iniciar chamada"}
+                </button>
+              </>
             )}
           </div>
         </div>
       </header>
+
+      {auscultadorCaiu && (
+        <div className="relative max-w-7xl mx-auto px-4 pt-3">
+          <div className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-200">
+            <span>
+              O auscultador desligou-se — sem ele a app não reconhece a entrada de chamada.
+            </span>
+            <button
+              type="button"
+              onClick={() => startChannel("cliente")}
+              className="ml-auto shrink-0 rounded-lg bg-amber-500/20 px-2 py-1 text-[11px] font-medium text-amber-100 hover:bg-amber-500/30"
+            >
+              Voltar a ligar
+            </button>
+          </div>
+        </div>
+      )}
 
       {!aiReady && (
         <div className="relative max-w-7xl mx-auto px-4 pt-3">
@@ -448,14 +533,40 @@ export default function App() {
 
       <main className="relative max-w-7xl mx-auto px-3 py-3 grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_330px]">
         <div className="space-y-3">
-          <section className="rounded-xl border border-slate-800 bg-slate-900/50 p-2.5">
-            <CallIdentity saved={identSaved} onSave={saveIdent} busy={savingIdent} />
-            <CustomerInfo
-              saved={clienteSaved}
-              onSave={saveCliente}
-              busy={savingCliente}
-              notify={notify}
-            />
+          <section className="relative rounded-xl border border-slate-800 bg-slate-900/50 p-2.5">
+            <button
+              type="button"
+              onClick={alternarDados}
+              title={dadosAbertos ? "Ocultar identificação e cliente" : "Mostrar identificação e cliente"}
+              aria-label={dadosAbertos ? "Ocultar identificação e cliente" : "Mostrar identificação e cliente"}
+              className="absolute right-1.5 top-1.5 rounded-lg p-1 text-slate-500 hover:text-slate-200"
+            >
+              {dadosAbertos ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </button>
+
+            {dadosAbertos ? (
+              <>
+                <CallIdentity saved={identSaved} onSave={saveIdent} busy={savingIdent} />
+                <CustomerInfo
+                  saved={clienteSaved}
+                  onSave={saveCliente}
+                  busy={savingCliente}
+                  notify={notify}
+                  getCapture={getCapture}
+                />
+              </>
+            ) : (
+              <div className="flex items-center gap-2 pr-7 text-[11px] text-slate-400">
+                <PhoneIncoming className="w-3.5 h-3.5 text-slate-500" />
+                <span className="font-mono text-slate-300">
+                  {identSaved.numero_contacto ? mascararNumero(identSaved.numero_contacto) : "sem número"}
+                </span>
+                <span className="text-slate-600">·</span>
+                <span className="truncate text-slate-300">
+                  {clienteSaved.cliente_nome || "sem cliente"}
+                </span>
+              </div>
+            )}
           </section>
           <Transcript
             turns={shownTurns}
@@ -472,7 +583,7 @@ export default function App() {
               summary={shownSummary}
               call={shownCall}
               contingencia={contingencia}
-              onContingencia={setContingencia}
+              onContingencia={mudarContingencia}
             />
           ) : (
             <Suggestions
