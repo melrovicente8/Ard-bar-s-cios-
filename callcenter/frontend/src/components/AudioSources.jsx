@@ -2,9 +2,9 @@ import React from "react";
 import { Headphones, Mic } from "lucide-react";
 
 function Meter({ value, tone }) {
-  const bars = 9;
+  const bars = 7;
   return (
-    <div className="flex items-end gap-[2px] h-3.5" aria-hidden="true">
+    <div className="flex items-end gap-[2px] h-3" aria-hidden="true">
       {Array.from({ length: bars }).map((_, i) => {
         const on = value * bars > i;
         return (
@@ -13,7 +13,7 @@ function Meter({ value, tone }) {
             className={`w-[2px] rounded-full transition-all duration-150 ${
               on ? tone : "bg-slate-700"
             }`}
-            style={{ height: `${4 + i * 1.1}px` }}
+            style={{ height: `${3 + i * 1.1}px` }}
           />
         );
       })}
@@ -21,28 +21,26 @@ function Meter({ value, tone }) {
   );
 }
 
-function Channel({ icon: Icon, label, on, level, tone, onStart, onStop }) {
+function Toggle({ icon: Icon, label, on, level, tone, onClick, title }) {
   return (
-    <div
-      className={`flex items-center gap-2 rounded-lg border px-2 py-1 transition-colors ${
-        on ? "border-emerald-500/40 bg-emerald-500/5" : "border-slate-800 bg-slate-950/40"
+    <button
+      type="button"
+      onClick={onClick}
+      title={title}
+      aria-pressed={on}
+      className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors ${
+        on
+          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
+          : "border-slate-700 bg-slate-900/70 text-slate-300 hover:bg-slate-800"
       }`}
     >
       <Icon className={`w-3.5 h-3.5 shrink-0 ${on ? "text-emerald-400" : "text-slate-500"}`} />
-      <span className="text-[11px] font-medium text-slate-200">{label}</span>
+      <span className="hidden sm:inline">{label}</span>
       <Meter value={level} tone={tone} />
-      <button
-        type="button"
-        onClick={on ? onStop : onStart}
-        className={`text-[10px] px-1.5 py-0.5 rounded-md font-medium transition-colors ${
-          on
-            ? "bg-slate-800 text-slate-200 hover:bg-slate-700"
-            : "bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
-        }`}
-      >
+      <span className={`text-[10px] ${on ? "text-slate-400" : "text-emerald-300"}`}>
         {on ? "Parar" : "Ligar"}
-      </button>
-    </div>
+      </span>
+    </button>
   );
 }
 
@@ -56,34 +54,37 @@ export default function AudioSources({
   listening,
 }) {
   return (
-    <section className="rounded-xl border border-slate-800 bg-slate-900/50 px-3 py-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <Channel
-          icon={Headphones}
-          label="Auscultador"
-          on={active.cliente}
-          level={level.cliente}
-          tone="bg-sky-400"
-          onStart={() => startChannel("cliente")}
-          onStop={() => stopChannel("cliente")}
-        />
-        <Channel
-          icon={Mic}
-          label="Microfone"
-          on={active.agente}
-          level={level.agente}
-          tone="bg-emerald-400"
-          onStart={() => (hasCall ? startChannel("agente") : onStartCall())}
-          onStop={() => stopChannel("agente")}
-        />
-        <p className="ml-auto text-[10px] text-slate-500">
-          {hasCall
-            ? "Em chamada"
-            : listening
-              ? "À escuta — ao ouvir voz faz bip e liga o micro"
-              : "Liga o auscultador para começar"}
-        </p>
-      </div>
-    </section>
+    <>
+      <Toggle
+        icon={Headphones}
+        label="Auscultador"
+        on={active.cliente}
+        level={level.cliente}
+        tone="bg-sky-400"
+        onClick={() => (active.cliente ? stopChannel("cliente") : startChannel("cliente"))}
+        title={
+          active.cliente
+            ? listening
+              ? "Auscultador à escuta — ao ouvir voz faz bip e liga o micro"
+              : "Auscultador ligado"
+            : "Ligar o auscultador e escolher o separador com áudio"
+        }
+      />
+      <Toggle
+        icon={Mic}
+        label="Microfone"
+        on={active.agente}
+        level={level.agente}
+        tone="bg-emerald-400"
+        onClick={() =>
+          active.agente
+            ? stopChannel("agente")
+            : hasCall
+              ? startChannel("agente")
+              : onStartCall()
+        }
+        title={active.agente ? "Microfone ligado" : "Ligar o microfone"}
+      />
+    </>
   );
 }

@@ -190,7 +190,7 @@ export default function App() {
       return;
     }
     if (Date.now() < resumeAt.current) return; // pausa depois de terminar a chamada
-    if (level.cliente < 0.1) {
+    if (level.cliente < 0.06) {
       detection.current.started = 0;
       return;
     }
@@ -199,7 +199,7 @@ export default function App() {
       return;
     }
     if (detection.current.fired) return;
-    if (Date.now() - detection.current.started < 700) return;
+    if (Date.now() - detection.current.started < 450) return;
     detection.current.fired = true;
     startCall();
   }, [active.cliente, call?.status, level.cliente, startCall]);
@@ -361,6 +361,18 @@ export default function App() {
               )}
             </div>
 
+            <div className="flex items-center gap-1.5">
+              <AudioSources
+                active={active}
+                level={level}
+                startChannel={startChannel}
+                stopChannel={stopChannel}
+                hasCall={inCall}
+                onStartCall={startCall}
+                listening={active.cliente && !inCall}
+              />
+            </div>
+
             {inCall ? (
               <>
                 <button
@@ -423,15 +435,6 @@ export default function App() {
             onSave={saveCliente}
             busy={savingCliente}
             notify={notify}
-          />
-          <AudioSources
-            active={active}
-            level={level}
-            startChannel={startChannel}
-            stopChannel={stopChannel}
-            hasCall={inCall}
-            onStartCall={startCall}
-            listening={active.cliente && !inCall}
           />
           <Transcript
             turns={shownTurns}

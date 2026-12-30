@@ -41,6 +41,7 @@ export function useCallAudio({ callIdRef, onTurn, onError }) {
     } catch {
       /* ignore */
     }
+    loop.capture?.getTracks().forEach((track) => track.stop());
     loop.stream?.getTracks().forEach((track) => track.stop());
     loop.ctx?.close().catch(() => {});
     delete loops.current[kind];
@@ -137,24 +138,23 @@ export function useCallAudio({ callIdRef, onTurn, onError }) {
   const startChannel = useCallback(
     async (kind) => {
       if (loops.current[kind]) return;
-      let stream;
+      let capture;
       try {
         if (kind === "agente") {
-          stream = await navigator.mediaDevices.getUserMedia({
+          capture = await navigator.mediaDevices.getUserMedia({
             audio: { echoCancellation: true, noiseSuppression: true },
           });
         } else {
-          stream = await navigator.mediaDevices.getDisplayMedia({
+          capture = await navigator.mediaDevices.getDisplayMedia({
             video: true,
             audio: true,
           });
-          if (!stream.getAudioTracks().length) {
-            stream.getTracks().forEach((t) => t.stop());
+          if (!capture.getAudioTracks().length) {
+            capture.getTracks().forEach((t) => t.stop());
             throw new Error(
               "Não veio áudio. Ao partilhar, escolhe um separador e liga «Partilhar áudio do separador».",
             );
           }
-          stream.getVideoTracks().forEach((t) => t.stop());
         }
       } catch (err) {
         onError?.(
@@ -163,12 +163,21 @@ export function useCallAudio({ callIdRef, onTurn, onError }) {
         return;
       }
 
-      loops.current[kind] = { active: true, stream };
+      // O vídeo da partilha tem de ficar vivo: no Chrome, parar a pista de vídeo
+      // termina a captura do separador e leva o áudio com ela. Gravamos e medimos
+      // só as pistas de áudio, mas mantemos a captura original a correr.
+      const stream = kind === "agente" ? capture : new MediaStream(capture.getAudioTracks());
+
+      loops.current[kind] = { active: true, stream, capture };
       setActive((prev) => ({ ...prev, [kind]: true }));
       startMeter(kind, stream);
       runSegment(kind);
 
-      stream.getAudioTracks()[0]?.addEventListener("ended", () => stopChannel(kind));
+      stream.getAudioTracks()[0]?.addEventListener("ended", () => {
+        if (!loops.current[kind]?.active) return; // paragem pedida por nós
+        stopChannel(kind);
+        onError?.("O auscultador desligou-se. Liga outra vez e escolhe o separador com áudio.");
+      });
     },
     [onError, runSegment, startMeter, stopChannel],
   );
