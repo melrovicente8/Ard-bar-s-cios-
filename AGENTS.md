@@ -102,6 +102,11 @@ com boa qualidade em português de Portugal.
   depois volta a ser tentado.
 - `/api/transcribe` devolve `engine: "gemini" | "local"` e `/api/health` mostra
   `transcribe` e `transcribe_local`.
+- Se o filtro de voz não devolver texto mas o excerto tiver som (RMS > 0,004), o excerto é
+  transcrito outra vez sem filtro — a fala baixa ou abafada não se perde. Silêncio devolve
+  vazio em ~0,1 s sem gastar tempo.
+- Um excerto enviado com um `call_id` que já não existe devolve 404: o ecrã limpa a chamada
+  em vez de continuar a gravar falas que nunca ficam guardadas.
 - Sugestões, ficha e resumo continuam a depender do Gemini: sem quota, só a transcrição
   funciona. As legendas em tempo real do Windows não servem — o browser não lê esse texto.
 
@@ -136,6 +141,11 @@ encaminhamentos POPR/PIFE, contactos). Cada bloco começado por `## ` é uma ent
   ficha já preenchida sem terminar a chamada.
 - `POST /api/calls/{id}/end` reutiliza o `draft` quando o número de falas não mudou, por isso
   terminar é imediato (~0,02 s em vez de ~1,5 s).
+- Todo o pedido ao Gemini tem um prazo (`IA_PRAZO`, 20 s): se o modelo não responder, a IA é
+  dada como indisponível e a chamada fecha na mesma com o resumo de recurso — «Terminar e
+  resumir» nunca fica pendurado. Sem chave ou sem quota, o resumo diz o motivo.
+- Se a chamada aberta no ecrã já não existir no servidor (foi apagada no histórico), o ecrã
+  limpa-se e avisa, em vez de ficar preso numa chamada que não dá para terminar.
 - A ficha mostra só o ID da Talkdesk (o ID interno da chamada não aparece) e o número de
   entrada vai para o campo «Contacto», mascarado. O checkbox «Plano de Contingência (P/C)»
   troca os valores para P/C, S e NA (`callcenter/frontend/src/lib/ficha.js`).
@@ -153,6 +163,11 @@ encaminhamentos POPR/PIFE, contactos). Cada bloco começado por `## ` é uma ent
   o número completo fica na chamada e revela-se no botão do olho.
 - Ambos entram na ficha como `Nº de contacto` (mascarado) e `ID chamada (Talkdesk)`, incluindo
   no texto copiado.
+- A leitura do ecrã partilhado também procura o ID da chamada junto aos rótulos «Call ID»,
+  «ID da chamada», «ID da interação» ou «Interaction ID» (na mesma linha ou na seguinte) e
+  preenche o campo se estiver vazio. O número só é aceite quando é inequívoco: com indicativo
+  ou separadores, repetido no ecrã, ou o único número visível e a começar por 9; um NIF válido
+  (dígito de controlo) fica sempre de fora.
 - A ligação à Talkdesk começou pela autenticação: `callcenter/backend/talkdesk.py` pede um token
   com client credentials (OAuth client restrito à conta, criado no Builder) e `GET
   /api/talkdesk/estado` diz se as credenciais funcionam. As credenciais chegam pelo dashboard

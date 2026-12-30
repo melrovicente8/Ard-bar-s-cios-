@@ -47,6 +47,9 @@ export default function App() {
   const [seconds, setSeconds] = useState(0);
   const [aiReady, setAiReady] = useState(true);
   const [localReady, setLocalReady] = useState(false);
+  // A API pode estar a arrancar quando a página abre: sem distinguir isso de uma
+  // chave em falta, o aviso da IA ficava no ecrã sem ser verdade.
+  const [apiFora, setApiFora] = useState(false);
   const [pendingIdent, setPendingIdent] = useState({ numero_contacto: "", talkdesk_call_id: "" });
   const [savingIdent, setSavingIdent] = useState(false);
   const [pendingCliente, setPendingCliente] = useState({
@@ -83,21 +86,50 @@ export default function App() {
 
   const refreshHistory = useCallback(async () => {
     try {
-      setHistory(await api.listCalls());
+      const calls = await api.listCalls();
+      setHistory(calls);
+      // Se a chamada aberta já não existe no servidor (foi apagada), o ecrã não
+      // pode ficar preso numa chamada fantasma sem forma de a terminar.
+      const atual = callIdRef.current;
+      if (atual && !calls.some((c) => c.id === atual)) {
+        callIdRef.current = null;
+        setCall(null);
+        setTurns([]);
+        setSummary(null);
+        setDraft(null);
+        setSeconds(0);
+        notify("Esta chamada já não existe no servidor — o ecrã foi limpo.", "error");
+      }
     } catch {
       /* histórico é secundário */
     }
-  }, []);
+  }, [notify]);
 
   useEffect(() => {
     refreshHistory();
-    api
-      .health()
-      .then((data) => {
+    let vivo = true;
+    // A API demora alguns segundos a arrancar depois de um reinício: tenta outra
+    // vez antes de acusar a chave da IA de estar em falta.
+    const verificarIa = async (tentativa = 0) => {
+      try {
+        const data = await api.health();
+        if (!vivo) return;
         setAiReady(Boolean(data.ai));
         setLocalReady(Boolean(data.transcribe_local));
-      })
-      .catch(() => setAiReady(false));
+        setApiFora(false);
+      } catch {
+        if (!vivo) return;
+        if (tentativa < 2) {
+          setTimeout(() => verificarIa(tentativa + 1), 2000);
+          return;
+        }
+        setApiFora(true);
+      }
+    };
+    verificarIa();
+    return () => {
+      vivo = false;
+    };
   }, [refreshHistory]);
 
   useEffect(() => {
@@ -109,6 +141,17 @@ export default function App() {
     return () => clearInterval(timer);
   }, [call]);
 
+  // Chamada apagada no servidor: o ecrã volta ao início em vez de ficar preso.
+  const limparChamadaSumida = useCallback(() => {
+    callIdRef.current = null;
+    setCall(null);
+    setTurns([]);
+    setSummary(null);
+    setDraft(null);
+    setSeconds(0);
+    notify("Esta chamada já não existe no servidor — o ecrã foi limpo. Inicia uma nova chamada.");
+  }, [notify]);
+
   const addTurn = useCallback(
     async ({ speaker, text }) => {
       if (!callIdRef.current) return;
@@ -116,10 +159,11 @@ export default function App() {
         const data = await api.addTurn(callIdRef.current, { speaker, text });
         setTurns((prev) => [...prev, data.turn]);
       } catch (err) {
-        notify(err.message);
+        if (err.status === 404) limparChamadaSumida();
+        else notify(err.message);
       }
     },
-    [notify],
+    [limparChamadaSumida, notify],
   );
 
   const onAudioError = useCallback((message) => notify(message), [notify]);
@@ -142,6 +186,7 @@ export default function App() {
       onTurn: addTurn,
       onError: onAudioError,
       onChannelEnd: onAudioEnd,
+      onCallGone: limparChamadaSumida,
     });
 
   useEffect(() => {
@@ -325,11 +370,12 @@ export default function App() {
       callIdRef.current = null;
       refreshHistory();
     } catch (err) {
-      notify(err.message);
+      if (err.status === 404) limparChamadaSumida();
+      else notify(err.message);
     } finally {
       setEnding(false);
     }
-  }, [ending, notify, refreshHistory, stopChannel]);
+  }, [ending, limparChamadaSumida, notify, refreshHistory, stopChannel]);
 
   const openHistory = useCallback((entry) => {
     setViewing(entry);
@@ -398,6 +444,15 @@ export default function App() {
     (numero) => {
       if (!numero || identSaved.numero_contacto) return;
       saveIdent({ ...identSaved, numero_contacto: numero });
+    },
+    [identSaved, saveIdent],
+  );
+
+  // O ID da chamada também está na Talkdesk: só preenche se ainda estiver vazio.
+  const preencherIdChamada = useCallback(
+    (idChamada) => {
+      if (!idChamada || identSaved.talkdesk_call_id) return;
+      saveIdent({ ...identSaved, talkdesk_call_id: idChamada });
     },
     [identSaved, saveIdent],
   );
@@ -601,12 +656,13 @@ export default function App() {
         </div>
       )}
 
-      {!aiReady && (
+      {(apiFora || !aiReady) && (
         <div className="relative max-w-7xl mx-auto px-4 pt-3">
           <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-200">
-            A chave da IA (GEMINI_API_KEY) não está configurada — as sugestões e o resumo não
-            vão funcionar
-            {localReady ? "; a transcrição continua a ser feita no computador." : "."}
+            {apiFora
+              ? "Não consigo falar com a API do copiloto. Enquanto ela não responder, a transcrição, as sugestões e o resumo não funcionam."
+              : "A chave da IA (GEMINI_API_KEY) não está configurada — as sugestões e o resumo não vão funcionar"}
+            {!apiFora && (localReady ? "; a transcrição continua a ser feita no computador." : ".")}
           </p>
         </div>
       )}
@@ -631,6 +687,7 @@ export default function App() {
                 saved={clienteSaved}
                 onSave={saveCliente}
                 onNumero={preencherNumero}
+                onIdChamada={preencherIdChamada}
                 busy={savingCliente}
                 notify={notify}
                 getCapture={getCapture}

@@ -67,7 +67,15 @@ function juntarDados(atual, dados) {
 // Dados do cliente copiados da aplicação Nexus (nome, PN, morada).
 // O Nexus é uma página interna: a app não a abre, por isso os dados são copiados
 // lá e colados aqui — a IA separa o nome, o PN e a morada.
-export default function CustomerInfo({ saved, onSave, onNumero, busy, notify, getCapture }) {
+export default function CustomerInfo({
+  saved,
+  onSave,
+  onNumero,
+  onIdChamada,
+  busy,
+  notify,
+  getCapture,
+}) {
   const [nome, setNome] = useState(saved.cliente_nome || "");
   const [pn, setPn] = useState(saved.cliente_pn || "");
   const [morada, setMorada] = useState(saved.cliente_morada || "");
@@ -78,6 +86,7 @@ export default function CustomerInfo({ saved, onSave, onNumero, busy, notify, ge
   const savedRef = useRef(saved);
   const ocupadoRef = useRef(false);
   const numeroRef = useRef(onNumero);
+  const idRef = useRef(onIdChamada);
 
   useEffect(() => {
     savedRef.current = saved;
@@ -86,6 +95,10 @@ export default function CustomerInfo({ saved, onSave, onNumero, busy, notify, ge
   useEffect(() => {
     numeroRef.current = onNumero;
   }, [onNumero]);
+
+  useEffect(() => {
+    idRef.current = onIdChamada;
+  }, [onIdChamada]);
 
   useEffect(() => {
     ocupadoRef.current = aColar || busy;
@@ -113,8 +126,9 @@ export default function CustomerInfo({ saved, onSave, onNumero, busy, notify, ge
         const imagem = await fotograma(capture);
         // As regras primeiro; a IA só entra quando elas não chegam (ver a API).
         const dados = imagem ? await api.lerEcra(imagem) : null;
-        // O número de quem liga está na app da Talkdesk, no mesmo ecrã.
+        // O número e o ID da chamada estão na app da Talkdesk, no mesmo ecrã.
         if (dados?.numero_contacto) numeroRef.current?.(dados.numero_contacto);
+        if (dados?.talkdesk_call_id) idRef.current?.(dados.talkdesk_call_id);
         const novo = dados ? juntarDados(savedRef.current || {}, dados) : null;
         if (novo) {
           setNome(novo.cliente_nome);
@@ -203,8 +217,13 @@ export default function CustomerInfo({ saved, onSave, onNumero, busy, notify, ge
       }
       const dados = await api.lerEcra(imagem, 1);
       if (dados.numero_contacto) numeroRef.current?.(dados.numero_contacto);
+      if (dados.talkdesk_call_id) idRef.current?.(dados.talkdesk_call_id);
       const achou =
-        dados.cliente_nome || dados.cliente_pn || dados.cliente_morada || dados.numero_contacto;
+        dados.cliente_nome ||
+        dados.cliente_pn ||
+        dados.cliente_morada ||
+        dados.numero_contacto ||
+        dados.talkdesk_call_id;
       if (!achou) {
         notify?.("Não encontrei o nome, PN, morada nem o número na imagem. Tenta com o ecrã à vista.", "error");
         return;

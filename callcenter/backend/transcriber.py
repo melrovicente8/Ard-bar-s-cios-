@@ -70,23 +70,42 @@ def _pcm(wav: bytes):
     return np.frombuffer(frames, dtype=np.int16).astype("float32") / 32768.0
 
 
-def _run(wav: bytes) -> str:
-    model = _load()
+def _energia(amostras) -> float:
+    """Volume médio do excerto (RMS): distingue silêncio de fala baixa."""
+    import numpy as np
+
+    if not amostras.size:
+        return 0.0
+    return float(np.sqrt(np.mean(np.square(amostras))))
+
+
+def _passar(model, amostras, vad: bool) -> str:
     segments, _info = model.transcribe(
-        _pcm(wav),
+        amostras,
         language="pt",
         initial_prompt=INITIAL_PROMPT,
         beam_size=1,
-        vad_filter=True,
+        vad_filter=vad,
         condition_on_previous_text=False,
     )
     partes = []
     for segment in segments:
         texto = (segment.text or "").strip()
         # Excertos sem fala geram alucinações ("Obrigado.") — descartam-se.
-        if texto and segment.no_speech_prob < 0.6:
+        if texto and segment.no_speech_prob < (0.6 if vad else 0.9):
             partes.append(texto)
     return " ".join(partes).strip()
+
+
+def _run(wav: bytes) -> str:
+    model = _load()
+    amostras = _pcm(wav)
+    texto = _passar(model, amostras, True)
+    # O filtro de voz pode descartar fala baixa ou abafada (microfone longe,
+    # auscultador com ruído): se o excerto tem som, tenta-se outra vez sem filtro.
+    if not texto and _energia(amostras) > 0.004:
+        texto = _passar(model, amostras, False)
+    return texto
 
 
 async def transcrever(wav: bytes) -> str:

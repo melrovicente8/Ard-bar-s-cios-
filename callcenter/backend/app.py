@@ -57,6 +57,9 @@ _gemini_baixa_ate = 0.0
 
 # Modelos que rejeitam `thinkingConfig` (devolvem 400) — não lhe passamos esse campo.
 NO_THINKING_MODELS = {"gemini-3.5-flash-lite", "gemini-3.5-transcribe", "gemini-flash-lite-latest"}
+# Uma resposta da IA que demore mais do que isto deixa de interessar: a chamada tem
+# de fechar (com o resumo de recurso) em vez de ficar presa à espera do modelo.
+IA_PRAZO = 20
 
 
 def supports_thinking(name: str) -> bool:
@@ -131,8 +134,15 @@ async def gemini(
     # O modelo pode estar saturado (503/429): tenta de novo e recorre a alternativos.
     candidates = [primary, primary] + GEMINI_FALLBACK_MODELS
     resp = None
-    async with httpx.AsyncClient(timeout=120) as http:
+    # Todo o pedido tem um prazo: com o modelo saturado, as tentativas e as esperas
+    # entre elas não podem deixar o agente à espera para sempre.
+    prazo = time.monotonic() + IA_PRAZO
+    async with httpx.AsyncClient(timeout=IA_PRAZO) as http:
         for attempt, name in enumerate(candidates):
+            resto = prazo - time.monotonic()
+            if resto < 2:
+                log.warning("Gemini sem tempo para %s", name)
+                break
             # Orçamento de saída pequeno: respostas curtas e rápidas (com 2048 tokens
             # o modelo demora ~25 s em vez de ~1 s nestas tarefas).
             config = {"temperature": 0.35, "maxOutputTokens": 1024}
@@ -145,18 +155,19 @@ async def gemini(
                     f"{GEMINI_BASE}/{name}:generateContent",
                     params={"key": GEMINI_API_KEY},
                     json=body,
+                    timeout=resto,
                 )
             except httpx.HTTPError as exc:
                 log.warning("Gemini rede (%s): %s", name, exc)
                 resp = None
-                await asyncio.sleep(1.5 * (attempt + 1))
+                await asyncio.sleep(min(1.5 * (attempt + 1), max(0.0, prazo - time.monotonic())))
                 continue
             if resp.status_code == 200:
                 break
             log.warning("Gemini %s (%s): %s", resp.status_code, name, resp.text[:300])
             if resp.status_code not in (429, 500, 503):
                 break
-            await asyncio.sleep(1.5 * (attempt + 1))
+            await asyncio.sleep(min(1.5 * (attempt + 1), max(0.0, prazo - time.monotonic())))
     if resp is None or resp.status_code != 200:
         if resp is not None and resp.status_code == 429:
             raise HTTPException(
@@ -165,6 +176,10 @@ async def gemini(
                     "A chave da IA esgotou a quota do Gemini (429). "
                     "Verifica o plano e a faturação da chave."
                 ),
+            )
+        if resp is None:
+            raise HTTPException(
+                status_code=503, detail="A IA não respondeu a tempo. Tenta outra vez."
             )
         raise HTTPException(status_code=502, detail="A IA não respondeu. Tenta novamente.")
     data = resp.json()
@@ -546,11 +561,14 @@ Devolve APENAS JSON válido, sem markdown, com esta forma:
 {{"nome": "nome do titular do contrato (cliente), ou ''",
   "pn": "código do PN / ponto de entrega (ex.: PT0002000…), ou ''",
   "morada": "morada completa numa só linha, ou ''",
-  "numero": "número de telefone de quem está a ligar, só dígitos, ou ''"}}
+  "numero": "número de telefone de quem está a ligar, só dígitos, ou ''",
+  "id_chamada": "identificador/ID da chamada mostrado pela Talkdesk (letras e dígitos), ou ''"}}
 
 Regras: copia os valores tal como aparecem, sem inventar nem completar. Não uses o nome do
 agente. O número é o de quem liga (o contacto da chamada na Talkdesk), não um telefone da
-E-Redes nem um NIF. Se um dado não estiver no texto, devolve string vazia."""
+E-Redes nem um NIF. O ID da chamada é o código que a Talkdesk atribui a esta chamada (por
+vezes junto ao rótulo «Call ID», «ID da chamada» ou «Interaction ID»), não o número do
+telefone nem o ID do agente. Se um dado não estiver no texto, devolve string vazia."""
 
     raw = await gemini(prompt)
     try:
@@ -561,11 +579,13 @@ E-Redes nem um NIF. Se um dado não estiver no texto, devolve string vazia."""
     # «+351 912…» é o mesmo número nacional: fica só com os 9 dígitos.
     if len(numero) == 12 and numero.startswith("351"):
         numero = numero[3:]
+    id_chamada = re.sub(r"[^0-9A-Za-z\-]", "", str(data.get("id_chamada") or ""))
     return {
         "cliente_nome": (data.get("nome") or "").strip(),
         "cliente_pn": (data.get("pn") or "").strip(),
         "cliente_morada": (data.get("morada") or "").strip(),
         "numero_contacto": numero if len(numero) >= 9 else "",
+        "talkdesk_call_id": id_chamada if len(id_chamada) >= 6 else "",
     }
 
 
@@ -838,7 +858,11 @@ async def transcribe(
 
     if call_id:
         turn = {"speaker": speaker, "text": text, "at": now_iso()}
-        await db.calls.update_one({"id": call_id}, {"$push": {"transcript": turn}})
+        guardado = await db.calls.update_one({"id": call_id}, {"$push": {"transcript": turn}})
+        if not guardado.matched_count:
+            # A chamada foi apagada no histórico: o ecrã tem de saber para não ficar
+            # a gravar falas que nunca ficam guardadas.
+            raise HTTPException(status_code=404, detail="Chamada não encontrada.")
         if speaker == "agente":
             await remember_answer(text)
         return {"ok": True, "text": text, "turn": turn, "engine": engine}

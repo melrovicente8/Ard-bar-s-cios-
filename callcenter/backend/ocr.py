@@ -42,6 +42,36 @@ TELEFONE = re.compile(
     r"|([29]\d)[\s.\-]?(\d{3})[\s.\-]?(\d{2})[\s.\-]?(\d{2})"  # 91 234 56 78
     r")(?![\d])"
 )
+# ID que a Talkdesk dá à chamada: aparece junto ao rótulo «Call ID»,
+# «ID da chamada» ou «Interaction ID», na mesma linha ou na seguinte.
+LABEL_ID = re.compile(
+    r"\b(call\s*id|interaction\s*id|id\s+da\s+chamada|id\s+da\s+intera[cç][aã]o|"
+    r"id\s+da\s+chamada\s+talkdesk|talkdesk\s*id)\b\s*[:#\-–]?\s*([A-Za-z0-9\-]{6,40})",
+    re.I,
+)
+SO_ID = re.compile(
+    r"^(call\s*id|interaction\s*id|id\s+da\s+chamada|id\s+da\s+intera[cç][aã]o)"
+    r"\s*[:#\-–]?$",
+    re.I,
+)
+
+
+def _nif_valido(numero: str) -> bool:
+    """NIF português (9 dígitos com dígito de controlo) não é número de telefone."""
+    if len(numero) != 9 or numero[0] not in "1235689":
+        return False
+    total = sum(int(digito) * (9 - i) for i, digito in enumerate(numero[:8]))
+    resto = total % 11
+    controlo = 0 if resto < 2 else 11 - resto
+    return controlo == int(numero[8])
+
+
+def _id_util(valor: str) -> bool:
+    """Um ID de chamada tem letras e dígitos (ou só dígitos) e não é uma palavra."""
+    valor = (valor or "").strip()
+    if len(valor) < 6 or not re.fullmatch(r"[A-Za-z0-9\-]+", valor):
+        return False
+    return len(re.sub(r"\D", "", valor)) >= 3
 
 
 def ler(imagem: bytes) -> str:
@@ -119,6 +149,9 @@ def _numero(linhas) -> str:
             continue
         for achado in TELEFONE.finditer(linha):
             numero = "".join(parte for parte in achado.groups() if parte)
+            # Um NIF válido (9 dígitos com dígito de controlo) não é telefone.
+            if _nif_valido(numero):
+                continue
             # Um telefone aparece com indicativo ou separadores; um NIF aparece
             # como um bloco de 9 dígitos. Repetir-se no ecrã também conta.
             pontos[numero] = pontos.get(numero, 0) + (
@@ -130,6 +163,22 @@ def _numero(linhas) -> str:
     # Com o ecrã inteiro à vista aparecem vários números: fica o inequívoco.
     if ordenado[0][1] >= 2 and (len(ordenado) == 1 or ordenado[0][1] > ordenado[1][1]):
         return ordenado[0][0]
+    # Só há um número no ecrã: é o de quem liga, mesmo que a Talkdesk o mostre
+    # de seguida e sem indicativo («912345678»).
+    if len(ordenado) == 1 and ordenado[0][0].startswith("9"):
+        return ordenado[0][0]
+    return ""
+
+
+def _id_chamada(linhas) -> str:
+    """ID que a Talkdesk deu a esta chamada (junto ao rótulo «Call ID»)."""
+    for i, linha in enumerate(linhas):
+        achado = LABEL_ID.search(linha)
+        if achado and _id_util(achado.group(2)):
+            return achado.group(2).strip(" :.-")
+        # Rótulo sozinho na linha: o ID fica na linha seguinte.
+        if SO_ID.match(linha.strip()) and i + 1 < len(linhas) and _id_util(linhas[i + 1]):
+            return linhas[i + 1].strip()
     return ""
 
 
@@ -155,4 +204,5 @@ def campos(texto: str) -> dict:
         "cliente_pn": pn,
         "cliente_morada": morada,
         "numero_contacto": _numero(linhas),
+        "talkdesk_call_id": _id_chamada(linhas),
     }

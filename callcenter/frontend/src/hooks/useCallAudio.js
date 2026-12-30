@@ -43,7 +43,7 @@ function extensionFor(type = "") {
  *  - "cliente": áudio do auscultador / separador partilhado
  * Envia excertos periódicos para /api/transcribe e devolve o texto transcrito.
  */
-export function useCallAudio({ callIdRef, onTurn, onError, onChannelEnd }) {
+export function useCallAudio({ callIdRef, onTurn, onError, onChannelEnd, onCallGone }) {
   const [active, setActive] = useState({ agente: false, cliente: false });
   const [level, setLevel] = useState({ agente: 0, cliente: 0 });
   // O nível também fica fora do estado: o detector de voz lê-o a cada 100 ms
@@ -137,6 +137,11 @@ export function useCallAudio({ callIdRef, onTurn, onError, onChannelEnd }) {
         const res = await fetch("/api/transcribe", { method: "POST", body: form });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
+          // A chamada já não existe: não vale a pena continuar a enviar excertos.
+          if (res.status === 404) {
+            onCallGone?.();
+            return;
+          }
           onError?.(data.detail || "Não foi possível transcrever o áudio.");
           return;
         }
@@ -145,7 +150,7 @@ export function useCallAudio({ callIdRef, onTurn, onError, onChannelEnd }) {
         onError?.("Falha de rede ao enviar o áudio para transcrição.");
       }
     },
-    [callIdRef, onError, onTurn],
+    [callIdRef, onCallGone, onError, onTurn],
   );
 
   const runSegment = useCallback(

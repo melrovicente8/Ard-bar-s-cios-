@@ -20,7 +20,12 @@ async function req(path, options = {}) {
   try {
     const res = await fetch(BASE + path, { headers, ...rest, signal: controlo.signal });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(errorMessage(data, res.status));
+    if (!res.ok) {
+      const erro = new Error(errorMessage(data, res.status));
+      // O ecrã distingue «a chamada já não existe» (404) dos outros erros.
+      erro.status = res.status;
+      throw erro;
+    }
     return data;
   } catch (err) {
     if (err.name === "AbortError") {
