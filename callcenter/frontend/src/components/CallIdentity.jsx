@@ -1,13 +1,54 @@
 import React, { useEffect, useState } from "react";
-import { Eye, EyeOff, PhoneIncoming } from "lucide-react";
+import { Eye, EyeOff, PhoneIncoming, ScanLine } from "lucide-react";
 import { mascararNumero } from "../lib/numero";
+import { api } from "../lib/api";
+import { fotograma } from "../lib/ecra";
 
 // Identificação da chamada: número por onde entra a chamada e ID da Talkdesk.
 // O número fica registado na ficha mascarado; aqui pode ver-se por inteiro.
-export default function CallIdentity({ saved, onSave, busy }) {
+export default function CallIdentity({ saved, onSave, busy, getCapture, notify }) {
   const [numero, setNumero] = useState(saved.numero_contacto || "");
   const [talkdeskId, setTalkdeskId] = useState(saved.talkdesk_call_id || "");
   const [show, setShow] = useState(false);
+  const [aLer, setALer] = useState(false);
+
+  // Lê o número de quem liga e o ID da chamada na app da Talkdesk, a partir da
+  // imagem do ecrã partilhado. A IA é usada sempre: é ela que separa os dois.
+  const lerEcra = async () => {
+    const capture = getCapture?.("cliente");
+    if (!capture?.getVideoTracks?.().length) {
+      notify?.("Liga o auscultador e escolhe o ecrã (ou a janela) onde está a Talkdesk.", "error");
+      return;
+    }
+    setALer(true);
+    try {
+      const imagem = await fotograma(capture);
+      if (!imagem) {
+        notify?.("Ainda não consigo ver o que está partilhado — tenta outra vez.", "error");
+        return;
+      }
+      const dados = await api.lerEcra(imagem, 1);
+      const numeroLido = dados.numero_contacto || "";
+      const idLido = dados.talkdesk_call_id || "";
+      if (!numeroLido && !idLido) {
+        notify?.(
+          "Não encontrei o número nem o ID da chamada. Mostra a chamada da Talkdesk no ecrã partilhado.",
+          "error",
+        );
+        return;
+      }
+      if (numeroLido) setNumero(numeroLido);
+      if (idLido) setTalkdeskId(idLido);
+      onSave({
+        numero_contacto: numeroLido || numero.trim(),
+        talkdesk_call_id: idLido || talkdeskId.trim(),
+      });
+    } catch (err) {
+      notify?.(err.message);
+    } finally {
+      setALer(false);
+    }
+  };
 
   useEffect(() => {
     setNumero(saved.numero_contacto || "");
@@ -88,6 +129,16 @@ export default function CallIdentity({ saved, onSave, busy }) {
             className="mt-0.5 w-full rounded-lg border border-slate-800 bg-slate-950 px-2 py-1 text-[12px] text-slate-200 placeholder:text-slate-600 focus:border-emerald-500/40 focus:outline-none disabled:opacity-60"
           />
         </label>
+        <button
+          type="button"
+          onClick={lerEcra}
+          disabled={aLer || busy}
+          title="Lê o número de quem liga e o ID da chamada na Talkdesk, a partir do ecrã partilhado"
+          className="flex items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1.5 text-[11px] text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+        >
+          <ScanLine className="w-3 h-3" />
+          {aLer ? "A ler…" : "Ler do ecrã"}
+        </button>
         <button
           type="button"
           onClick={guardar}

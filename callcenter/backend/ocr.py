@@ -30,6 +30,11 @@ PEDACO_DO_ROTULO = re.compile(r"^(do|da|de)\b", re.I)
 PN = re.compile(r"\bPT[0-9A-Za-z| \t]{10,40}")
 CODIGO_POSTAL = re.compile(r"\b\d{4}-\d{3}\b")
 LABEL_NIF = re.compile(r"\b(nif|nipc|contribuinte)\b", re.I)
+# Rótulos com que a Talkdesk (e o Nexus) identificam o telefone de quem liga.
+LABEL_TELEFONE = re.compile(
+    r"\b(contacto|telefone|tel\.?|telem[oó]vel|n[uú]mero|caller|from|phone|mobile)\b",
+    re.I,
+)
 OUTROS_LABELS = re.compile(
     r"^(pn|nipc|nif|telefone|contacto|contrato|email|e-mail|tarifa|cliente|titular)\b",
     re.I,
@@ -74,27 +79,55 @@ def _id_util(valor: str) -> bool:
     return len(re.sub(r"\D", "", valor)) >= 3
 
 
+# Um ecrã inteiro a 4K tem milhões de píxeis: o tesseract levava mais de um minuto
+# e o pedido acabava em erro (sem número nem ID). Lê-se uma cópia mais pequena.
+MAX_LARGURA = 2200
+TEMPO_OCR = 30
+
+
+def _reduzir(origem: str) -> str:
+    """Cópia reduzida e a cinzento da imagem, para o OCR ser rápido."""
+    destino = f"{origem}.ocr.png"
+    try:
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-v", "error", "-i", origem,
+                "-vf", f"scale='min({MAX_LARGURA},iw)':-1,format=gray", destino,
+            ],
+            capture_output=True,
+            timeout=20,
+        )
+        if os.path.getsize(destino) > 0:
+            return destino
+    except (subprocess.SubprocessError, OSError):
+        pass
+    return origem
+
+
 def ler(imagem: bytes) -> str:
     """Devolve o texto reconhecido na imagem (português + inglês)."""
     src = tempfile.NamedTemporaryFile(suffix=".png", delete=False)
     src.write(imagem)
     src.close()
+    caminho = _reduzir(src.name)
     try:
         # `--psm 3` (automático) é o que se porta melhor com o ecrã inteiro
-        # partilhado, onde há várias janelas e blocos de texto.
+        # partilhado, onde há várias janelas e blocos de texto. `--oem 1` usa só
+        # o motor LSTM, que é mais rápido do que treinar os dois.
         result = subprocess.run(
-            ["tesseract", src.name, "stdout", "-l", "por", "--psm", "3"],
+            ["tesseract", caminho, "stdout", "-l", "por", "--psm", "3", "--oem", "1"],
             capture_output=True,
-            timeout=60,
+            timeout=TEMPO_OCR,
         )
         if result.returncode != 0:
             raise RuntimeError(result.stderr.decode(errors="ignore")[:200])
         return result.stdout.decode(errors="ignore")
     finally:
-        try:
-            os.remove(src.name)
-        except OSError:
-            pass
+        for ficheiro in {src.name, caminho}:
+            try:
+                os.remove(ficheiro)
+            except OSError:
+                pass
 
 
 # O OCR troca letras por números (O→0, I→1, S→5, Z→2, B→8). Num PN só há dígitos,
@@ -143,10 +176,15 @@ def _valor_depois_de(linhas, padrao) -> str:
 def _numero(linhas) -> str:
     """Número de quem liga, distinguindo-o dos NIF e de outros números do ecrã."""
     pontos = {}
-    for linha in linhas:
+    for i, linha in enumerate(linhas):
         # O PN, os códigos postais e o NIF têm dígitos parecidos: não contam.
         if PN.search(linha) or CODIGO_POSTAL.search(linha) or LABEL_NIF.search(linha):
             continue
+        # O número de quem liga aparece junto ao rótulo «Contacto», «Telefone»,
+        # «Caller» ou «From» (na mesma linha ou na de cima).
+        rotulado = bool(LABEL_TELEFONE.search(linha)) or (
+            i > 0 and bool(LABEL_TELEFONE.search(linhas[i - 1]))
+        )
         for achado in TELEFONE.finditer(linha):
             numero = "".join(parte for parte in achado.groups() if parte)
             # Um NIF válido (9 dígitos com dígito de controlo) não é telefone.
@@ -155,7 +193,7 @@ def _numero(linhas) -> str:
             # Um telefone aparece com indicativo ou separadores; um NIF aparece
             # como um bloco de 9 dígitos. Repetir-se no ecrã também conta.
             pontos[numero] = pontos.get(numero, 0) + (
-                2 if re.search(r"[^\d]", achado.group(0)) else 1
+                2 if rotulado or re.search(r"[^\d]", achado.group(0)) else 1
             )
     ordenado = sorted(pontos.items(), key=lambda par: -par[1])
     if not ordenado:

@@ -1,44 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Building2, ClipboardPaste, ScanLine } from "lucide-react";
 import { api } from "../lib/api";
-
-// Tira uma fotografia ao separador partilhado — é o único acesso que o browser dá
-// ao conteúdo do Nexus.
-async function fotograma(capture) {
-  const video = document.createElement("video");
-  video.muted = true;
-  video.srcObject = new MediaStream(capture.getVideoTracks());
-  // Se o navegador não der o primeiro fotograma, a leitura seguinte tenta outra vez.
-  await Promise.race([
-    video.play().catch(() => {}),
-    new Promise((resolve) => setTimeout(resolve, 1500)),
-  ]);
-  // Um separador acabado de partilhar demora a dar o primeiro fotograma.
-  for (let i = 0; i < 20 && !video.videoWidth; i += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  if (!video.videoWidth) {
-    video.pause();
-    video.srcObject = null;
-    return null;
-  }
-  const canvas = document.createElement("canvas");
-  canvas.width = video.videoWidth;
-  canvas.height = video.videoHeight;
-  canvas.getContext("2d").drawImage(video, 0, 0);
-  video.pause();
-  video.srcObject = null;
-  return new Promise((resolve) => {
-    let feito = false;
-    const fim = (blob) => {
-      if (feito) return;
-      feito = true;
-      resolve(blob);
-    };
-    setTimeout(() => fim(null), 3000);
-    canvas.toBlob(fim, "image/jpeg", 0.9);
-  });
-}
+import { fotograma } from "../lib/ecra";
 
 // Junta o que já está guardado com o que foi lido. Devolve null quando não há nada
 // de novo. Um PN diferente significa outro cliente: aí os três campos são trocados.

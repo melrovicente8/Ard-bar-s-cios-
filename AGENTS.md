@@ -166,8 +166,12 @@ encaminhamentos POPR/PIFE, contactos). Cada bloco começado por `## ` é uma ent
 - A leitura do ecrã partilhado também procura o ID da chamada junto aos rótulos «Call ID»,
   «ID da chamada», «ID da interação» ou «Interaction ID» (na mesma linha ou na seguinte) e
   preenche o campo se estiver vazio. O número só é aceite quando é inequívoco: com indicativo
-  ou separadores, repetido no ecrã, ou o único número visível e a começar por 9; um NIF válido
-  (dígito de controlo) fica sempre de fora.
+  ou separadores, junto ao rótulo «Contacto»/«Telefone»/«Caller»/«From», repetido no ecrã, ou
+  o único número visível e a começar por 9; um NIF válido (dígito de controlo) fica sempre de fora.
+- O cartão «Identificação da chamada» tem o mesmo botão «Ler do ecrã»: lê o número de quem liga
+  e o ID da chamada na Talkdesk (sempre com IA) e só preenche os campos vazios.
+- Os dados lidos com uma chamada já terminada no ecrã ficam para a chamada seguinte; nunca são
+  escritos na chamada anterior (o mesmo para os dados do cliente).
 - A ligação à Talkdesk começou pela autenticação: `callcenter/backend/talkdesk.py` pede um token
   com client credentials (OAuth client restrito à conta, criado no Builder) e `GET
   /api/talkdesk/estado` diz se as credenciais funcionam. As credenciais chegam pelo dashboard
@@ -198,6 +202,10 @@ encaminhamentos POPR/PIFE, contactos). Cada bloco começado por `## ` é uma ent
   várias janelas): procura os rótulos Nome/Morada, o padrão `PT…` do PN e o número de quem liga
   na app da Talkdesk. A IA melhora a separação quando está disponível; sem quota ficam as regras.
   O browser não deixa ler o conteúdo do ecrã, por isso é a imagem que é lida.
+- A imagem é reduzida antes do OCR (máx. 2200 px de largura, a cinzento) e o tesseract usa
+  `--oem 1` com prazo de 30 s: um ecrã 4K inteiro ultrapassava o minuto e o pedido acabava em
+  503 — sem número nem ID e com vários OCR a acumular. Só corre uma leitura de cada vez (a
+  automática pede uma imagem a cada 12 s); enquanto uma decorre, as outras recebem 429.
 - Com o **ecrã inteiro** partilhado a mesma fotograma tem o Nexus e a Talkdesk: o número lido
   (`numero_contacto`) preenche o «Nº de contacto» da chamada se estiver vazio. O número tem de
   ser inequívoco: PN, códigos postais e NIF ficam de fora, e um bloco de 9 dígitos sem

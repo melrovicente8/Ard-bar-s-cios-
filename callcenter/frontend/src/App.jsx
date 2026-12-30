@@ -231,6 +231,9 @@ export default function App() {
     setSummary(null);
     setDraft(null);
     setSeconds(0);
+    // O número e o cliente são de cada chamada: não passam para a seguinte.
+    setPendingIdent({ numero_contacto: "", talkdesk_call_id: "" });
+    setPendingCliente({ cliente_nome: "", cliente_pn: "", cliente_morada: "" });
     draftTurns.current = -1;
     lastSuggestAt.current = 0;
   }, []);
@@ -297,6 +300,9 @@ export default function App() {
       const created = await api.startCall({ ...pendingIdent, ...pendingCliente });
       callIdRef.current = created.id;
       setCall(created);
+      // Já estão na chamada criada: não podem ser herdados pela chamada seguinte.
+      setPendingIdent({ numero_contacto: "", talkdesk_call_id: "" });
+      setPendingCliente({ cliente_nome: "", cliente_pn: "", cliente_morada: "" });
       setTurns([]);
       setSuggestions(null);
       setSummary(null);
@@ -413,7 +419,9 @@ export default function App() {
 
   const saveIdent = useCallback(
     async (payload) => {
-      const targetId = inCall ? callIdRef.current : shownCall?.id;
+      // Só se escreve na chamada em curso ou numa chamada aberta do histórico:
+      // a chamada que acabou de terminar não recebe os dados da seguinte.
+      const targetId = inCall ? callIdRef.current : viewing?.id || null;
       if (!targetId) {
         // Ainda não há chamada: fica guardado para a próxima.
         setPendingIdent(payload);
@@ -436,25 +444,29 @@ export default function App() {
         setSavingIdent(false);
       }
     },
-    [inCall, notify, refreshHistory, shownCall?.id],
+    [inCall, notify, refreshHistory, viewing?.id],
   );
+
+  // Sem chamada em curso nem do histórico, o que se lê é para a chamada seguinte:
+  // não pode ser comparado com os dados da chamada que acabou de terminar.
+  const identAtual = inCall || viewing ? identSaved : pendingIdent;
 
   // O número de quem liga é lido da app da Talkdesk no ecrã — só preenche se estiver vazio.
   const preencherNumero = useCallback(
     (numero) => {
-      if (!numero || identSaved.numero_contacto) return;
-      saveIdent({ ...identSaved, numero_contacto: numero });
+      if (!numero || identAtual.numero_contacto) return;
+      saveIdent({ ...identAtual, numero_contacto: numero });
     },
-    [identSaved, saveIdent],
+    [identAtual, saveIdent],
   );
 
   // O ID da chamada também está na Talkdesk: só preenche se ainda estiver vazio.
   const preencherIdChamada = useCallback(
     (idChamada) => {
-      if (!idChamada || identSaved.talkdesk_call_id) return;
-      saveIdent({ ...identSaved, talkdesk_call_id: idChamada });
+      if (!idChamada || identAtual.talkdesk_call_id) return;
+      saveIdent({ ...identAtual, talkdesk_call_id: idChamada });
     },
-    [identSaved, saveIdent],
+    [identAtual, saveIdent],
   );
 
   // Dados do cliente copiados do Nexus: ficam na chamada e alimentam as sugestões e a ficha.
@@ -468,7 +480,8 @@ export default function App() {
 
   const saveCliente = useCallback(
     async (payload) => {
-      const targetId = inCall ? callIdRef.current : shownCall?.id;
+      // Como na identificação: nunca escrever na chamada que já terminou.
+      const targetId = inCall ? callIdRef.current : viewing?.id || null;
       if (!targetId) {
         setPendingCliente(payload);
         return;
@@ -491,7 +504,7 @@ export default function App() {
         setSavingCliente(false);
       }
     },
-    [inCall, notify, refreshHistory, shownCall?.id],
+    [inCall, notify, refreshHistory, viewing?.id],
   );
 
   const headerStatus = useMemo(() => {
@@ -682,7 +695,13 @@ export default function App() {
 
             {/* Fica montado mesmo recolhido: a leitura do separador do Nexus continua. */}
             <div className={dadosAbertos ? "" : "hidden"}>
-              <CallIdentity saved={identSaved} onSave={saveIdent} busy={savingIdent} />
+              <CallIdentity
+                saved={identSaved}
+                onSave={saveIdent}
+                busy={savingIdent}
+                getCapture={getCapture}
+                notify={notify}
+              />
               <CustomerInfo
                 saved={clienteSaved}
                 onSave={saveCliente}

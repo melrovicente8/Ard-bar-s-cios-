@@ -541,9 +541,11 @@ Se um dado não estiver no texto, devolve string vazia nesse campo."""
 
 
 # A IA só entra quando as regras não chegam, e nunca mais de uma vez por minuto:
-# é ela que separa nome, PN, morada e número quando o ecrã tem outra disposição.
+# é ela que separa nome, PN, morada, número e ID quando o ecrã tem outra disposição.
 _ultima_ia_ecra = 0.0
 ESPERA_IA_ECRA = 60
+# Uma imagem a ser lida de cada vez (ver `ler_ecra`).
+_ocr_a_ler = False
 
 
 async def extrair_ecra(texto: str) -> dict:
@@ -591,17 +593,23 @@ telefone nem o ID do agente. Se um dado não estiver no texto, devolve string va
 
 @app.post("/api/cliente/ecra")
 async def ler_ecra(imagem: UploadFile = File(...), ia: str = "auto"):
-    """Lê a fotografia do que está partilhado e extrai nome, PN, morada e número.
+    """Lê a fotografia do que está partilhado e extrai nome, PN, morada, número e ID.
 
     Com o ecrã inteiro partilhado a mesma imagem tem o Nexus e a app da Talkdesk,
-    por isso o número de quem liga também é lido daqui.
+    por isso o número de quem liga e o ID da chamada também são lidos daqui.
     `ia=1` usa sempre a IA; `ia=auto` (o que a leitura automática usa) começa pelas
     regras e só chama a IA quando falta algum campo, no máximo uma vez por minuto;
     `ia=0` fica só pelas regras.
     """
+    global _ocr_a_ler
     raw = await imagem.read()
     if len(raw) < 2000:
         raise HTTPException(status_code=422, detail="A imagem do separador veio vazia.")
+    # Uma leitura de cada vez: a leitura automática pede uma imagem a cada 12 s e,
+    # com várias a decorrer, o tesseract atrasava (e bloqueava) a API toda.
+    if _ocr_a_ler:
+        raise HTTPException(status_code=429, detail="Ainda estou a ler a imagem anterior.")
+    _ocr_a_ler = True
     try:
         # O tesseract é pesado: fora do ciclo do servidor, para a transcrição e o
         # resto da API continuarem a responder enquanto a imagem é lida.
@@ -609,6 +617,8 @@ async def ler_ecra(imagem: UploadFile = File(...), ia: str = "auto"):
     except (RuntimeError, subprocess.SubprocessError) as exc:
         log.warning("OCR falhou: %s", exc)
         raise HTTPException(status_code=503, detail="Não consegui ler a imagem do separador.")
+    finally:
+        _ocr_a_ler = False
     if len(texto.strip()) < 5:
         raise HTTPException(
             status_code=422,
