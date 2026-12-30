@@ -7,8 +7,17 @@ atendimento que ouve o microfone do agente e o áudio do auscultador/separador, 
 chamada, sugere respostas em direto e escreve o resumo da chamada.
 
 `backend/` e `frontend/` são a app anterior (gestão de bar, ARD Nespereira). Ficam intactos e
-não são servidos pelo `docker-compose.base44.yml`; o `frontend/package.json` deles já vinha
-incompleto no import e não arranca sem repor as dependências.
+não são servidos pelo `docker-compose.base44.yml`. É uma app separada, publicada no Netlify
+(site `ard-bar`) e no Vercel — o `netlify.toml` da raiz é dela (base `frontend`, publish `dist`).
+
+O `frontend/` veio de Create React App e o `package.json` chegou incompleto no import; as
+dependências foram repostas e o build passa a ser feito com o `frontend/vite.config.js`, que
+resolve o alias `@` e trata JSX dentro de ficheiros `.js` (padrão do CRA). Verificar com:
+
+```bash
+docker run --rm -v "$PWD/frontend:/app" -w /app node:20 \
+  sh -ec 'npm install --no-audit --no-fund && npm run build && ls dist/assets'
+```
 
 ## Como correr
 
