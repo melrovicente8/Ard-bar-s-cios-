@@ -40,7 +40,7 @@ por isso não há CORS nem URL absoluta no browser.
 | `GEMINI_MODEL` | compose | Modelo de texto (sugestões + resumo). |
 | `GEMINI_TRANSCRIBE_MODEL` | compose | Modelo de transcrição de áudio. |
 | `GEMINI_FALLBACK_MODELS` | compose | Lista usada quando o modelo principal devolve 503/429. |
-| `TRANSCRIBE_ENGINE` | compose | `auto` (omissão) = Gemini e, se ele falhar, modelo local; `local` = sempre local; `gemini` = nunca usa o local. |
+| `TRANSCRIBE_ENGINE` | compose | `local` (omissão, definido no compose) = sempre o modelo local; `auto` = Gemini e, se ele falhar, modelo local; `gemini` = nunca usa o local. |
 | `WHISPER_MODEL` | compose/Dockerfile | Tamanho do modelo local: `tiny`, `base`, `small` (omissão), `medium`. Fica descarregado na imagem. |
 | `WHISPER_THREADS` | compose | Threads de CPU para o modelo local. |
 | `MONGO_URL`, `DB_NAME` | compose | Infra local, gerada aqui — não são segredos. |
@@ -58,22 +58,25 @@ Notas sobre a API Gemini (aprendidas em execução):
 
 O browser grava excertos de ~7 s (MediaRecorder, webm/opus) por canal e envia cada excerto
 para `POST /api/transcribe`. O backend converte com `ffmpeg` (instalado na imagem
-`callcenter/backend/Dockerfile`) para WAV 16 kHz mono antes de o passar ao Gemini — o Gemini
-não aceita webm. Os excertos são gravados em segmentos independentes (stop/start) para cada
-ficheiro ter cabeçalho próprio.
+`callcenter/backend/Dockerfile`) para WAV 16 kHz mono antes de o entregar ao motor de
+transcrição — o Gemini não aceita webm e o modelo local recebe as amostras. Os excertos são
+gravados em segmentos independentes (stop/start) para cada ficheiro ter cabeçalho próprio.
 
 Canais: `agente` = `getUserMedia`; `cliente` = `getDisplayMedia` (é preciso escolher um
 separador e ligar «partilhar áudio do separador»).
 
-### Quando o Gemini não transcreve
+### Transcrição local (motor por omissão)
 
-O Gemini pode recusar por quota (429) ou estar em baixo. Nesse caso a transcrição passa a ser
-feita na própria API com `faster-whisper` (`callcenter/backend/transcriber.py`), sem nuvem:
+A transcrição é feita na própria API com `faster-whisper`
+(`callcenter/backend/transcriber.py`), sem nuvem e sem gastar quota do Gemini. Medido neste
+ambiente (4 CPU, `small` int8): 1,5 s a carregar o modelo e ~2,3 s por excerto de ~9 s de fala,
+com boa qualidade em português de Portugal.
 
 - O modelo (`WHISPER_MODEL`, por omissão `small`, int8 na CPU) vem descarregado na imagem
   (`HF_HOME=/opt/whisper`) e é carregado em segundo plano no arranque da API.
-- Um 429/503 do Gemini põe-no de fora durante `GEMINI_COOLDOWN` segundos (600 por omissão),
-  para os excertos seguintes não esperarem pelos erros dele; depois volta a ser tentado.
+- Com `TRANSCRIBE_ENGINE=auto`, um 429/503 do Gemini põe-no de fora durante `GEMINI_COOLDOWN`
+  segundos (600 por omissão), para os excertos seguintes não esperarem pelos erros dele;
+  depois volta a ser tentado.
 - `/api/transcribe` devolve `engine: "gemini" | "local"` e `/api/health` mostra
   `transcribe` e `transcribe_local`.
 - Sugestões, ficha e resumo continuam a depender do Gemini: sem quota, só a transcrição

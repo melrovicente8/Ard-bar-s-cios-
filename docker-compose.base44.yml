@@ -27,8 +27,9 @@ services:
       - GEMINI_MODEL=gemini-3.5-flash-lite
       - GEMINI_FALLBACK_MODELS=gemini-3.5-flash,gemini-3.6-flash
       - GEMINI_TRANSCRIBE_MODEL=gemini-3.5-transcribe
-      # Transcrição: "auto" = Gemini e, se ele falhar, modelo local; "local" = sempre local.
-      - TRANSCRIBE_ENGINE=auto
+      # Transcrição: "local" = faster-whisper no computador (escolhido por ser rápido e
+      # não gastar quota); "auto" = Gemini e, se ele falhar, modelo local; "gemini" = só Gemini.
+      - TRANSCRIBE_ENGINE=local
       - WHISPER_MODEL=small
       - WHISPER_THREADS=4
       - BASE44_PREVIEW_MODE
