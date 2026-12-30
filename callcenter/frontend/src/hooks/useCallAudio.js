@@ -29,13 +29,48 @@ export function useCallAudio({ callIdRef, onTurn, onError, onChannelEnd }) {
   const [active, setActive] = useState({ agente: false, cliente: false });
   const [level, setLevel] = useState({ agente: 0, cliente: 0 });
   const loops = useRef({});
+  const arrancar = useRef({}); // pedido de captura a decorrer
+  const queria = useRef({}); // o canal estava ligado quando caiu
+  const religar = useRef({}); // à espera do próximo clique para voltar a ligar
+
+  const cancelarReligar = useCallback((kind) => {
+    const handler = religar.current[kind];
+    if (!handler) return;
+    window.removeEventListener("pointerdown", handler, true);
+    window.removeEventListener("keydown", handler, true);
+    delete religar.current[kind];
+  }, []);
+
+  const startRef = useRef(null);
+
+  // A partilha do separador pode terminar sozinha (o Chrome fecha a captura).
+  // Para o auscultador ficar sempre à escuta, volta a ser pedida no próximo clique.
+  const armarReligar = useCallback(
+    (kind) => {
+      cancelarReligar(kind);
+      const handler = () => {
+        cancelarReligar(kind);
+        startRef.current?.(kind);
+      };
+      religar.current[kind] = handler;
+      window.addEventListener("pointerdown", handler, true);
+      window.addEventListener("keydown", handler, true);
+    },
+    [cancelarReligar],
+  );
 
   const stopChannel = useCallback((kind) => {
     const loop = loops.current[kind];
+    queria.current[kind] = false;
+    cancelarReligar(kind);
     if (!loop) return;
     loop.active = false;
     clearTimeout(loop.timer);
-    cancelAnimationFrame(loop.raf);
+    clearInterval(loop.meterTimer);
+    if (loop.tap) {
+      loop.tap.onaudioprocess = null;
+      loop.tap.disconnect();
+    }
     try {
       if (loop.recorder && loop.recorder.state !== "inactive") loop.recorder.stop();
     } catch {
@@ -47,7 +82,7 @@ export function useCallAudio({ callIdRef, onTurn, onError, onChannelEnd }) {
     delete loops.current[kind];
     setActive((prev) => ({ ...prev, [kind]: false }));
     setLevel((prev) => ({ ...prev, [kind]: 0 }));
-  }, []);
+  }, [cancelarReligar]);
 
   const stopAll = useCallback(() => {
     stopChannel("agente");
@@ -110,6 +145,10 @@ export function useCallAudio({ callIdRef, onTurn, onError, onChannelEnd }) {
     [onError, stopChannel, upload],
   );
 
+  // O medidor é também o detector de voz que arranca a chamada, por isso tem de
+  // continuar a amostrar com a app noutro separador (o agente trabalha na Talkdesk
+  // ou no Nexus). O `requestAnimationFrame` é parado nos separadores escondidos;
+  // a amostragem vem do áudio, que continua a correr.
   const startMeter = useCallback((kind, stream) => {
     try {
       const ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -120,16 +159,34 @@ export function useCallAudio({ callIdRef, onTurn, onError, onChannelEnd }) {
       const buffer = new Uint8Array(analyser.frequencyBinCount);
       const loop = loops.current[kind];
       loop.ctx = ctx;
-      const tick = () => {
+      const amostrar = () => {
         if (!loops.current[kind]?.active) return;
         analyser.getByteFrequencyData(buffer);
         let sum = 0;
         for (let i = 0; i < buffer.length; i += 1) sum += buffer[i];
         const value = Math.min(1, sum / buffer.length / 90);
         setLevel((prev) => (prev[kind] === value ? prev : { ...prev, [kind]: value }));
-        loops.current[kind].raf = requestAnimationFrame(tick);
       };
-      tick();
+      // Duas fontes para o mesmo medidor: o relógio de parede (o navegador
+      // abranda-o em segundo plano, mas não o pára) e a amostragem no fio do
+      // áudio, que se mantém certa com o separador escondido.
+      loop.meterTimer = setInterval(amostrar, 100);
+      try {
+        const tap = ctx.createScriptProcessor(2048, 1, 1);
+        const silencio = ctx.createGain();
+        silencio.gain.value = 0; // o nó tem de chegar à saída, mas sem som
+        analyser.connect(tap);
+        tap.connect(silencio);
+        silencio.connect(ctx.destination);
+        loop.tap = tap;
+        tap.onaudioprocess = () => {
+          if (ctx.state === "suspended") ctx.resume().catch(() => {});
+          amostrar();
+        };
+      } catch {
+        /* sem amostragem no fio do áudio: fica o relógio de parede */
+      }
+      ctx.resume().catch(() => {});
     } catch {
       /* medidor é opcional */
     }
@@ -137,7 +194,8 @@ export function useCallAudio({ callIdRef, onTurn, onError, onChannelEnd }) {
 
   const startChannel = useCallback(
     async (kind) => {
-      if (loops.current[kind]) return;
+      if (loops.current[kind] || arrancar.current[kind]) return;
+      arrancar.current[kind] = true;
       let capture;
       try {
         if (kind === "agente") {
@@ -157,11 +215,17 @@ export function useCallAudio({ callIdRef, onTurn, onError, onChannelEnd }) {
           }
         }
       } catch (err) {
+        arrancar.current[kind] = false;
+        queria.current[kind] = false;
+        cancelarReligar(kind);
         onError?.(
           err?.message || "Sem acesso ao áudio. Verifica as permissões do navegador.",
         );
         return;
       }
+      arrancar.current[kind] = false;
+      queria.current[kind] = true;
+      cancelarReligar(kind);
 
       // O vídeo da partilha tem de ficar vivo: no Chrome, parar a pista de vídeo
       // termina a captura do separador e leva o áudio com ela. Gravamos e medimos
@@ -175,13 +239,25 @@ export function useCallAudio({ callIdRef, onTurn, onError, onChannelEnd }) {
 
       stream.getAudioTracks()[0]?.addEventListener("ended", () => {
         if (!loops.current[kind]?.active) return; // paragem pedida por nós
+        const eraAuscultador = kind === "cliente" && queria.current[kind];
         stopChannel(kind);
         onChannelEnd?.(kind);
+        if (eraAuscultador) {
+          // Ficou à escuta: volta a pedir a partilha no próximo clique, sem ter
+          // de procurar o botão.
+          armarReligar("cliente");
+          onError?.("O auscultador desligou-se. Clica em qualquer sítio para voltar a ligá-lo.");
+          return;
+        }
         onError?.("O auscultador desligou-se. Liga outra vez e escolhe o separador com áudio.");
       });
     },
-    [onChannelEnd, onError, runSegment, startMeter, stopChannel],
+    [armarReligar, cancelarReligar, onChannelEnd, onError, runSegment, startMeter, stopChannel],
   );
+
+  useEffect(() => {
+    startRef.current = startChannel;
+  }, [startChannel]);
 
   // Captura original (com vídeo) — usada para ler a imagem do separador partilhado.
   const getCapture = useCallback((kind) => loops.current[kind]?.capture || null, []);

@@ -508,7 +508,8 @@ export default function App() {
         <div className="relative max-w-7xl mx-auto px-4 pt-3">
           <div className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-200">
             <span>
-              O auscultador desligou-se — sem ele a app não reconhece a entrada de chamada.
+              O auscultador desligou-se — sem ele a app não reconhece a entrada de chamada. Ao
+              próximo clique peço-te outra vez o separador com áudio.
             </span>
             <button
               type="button"

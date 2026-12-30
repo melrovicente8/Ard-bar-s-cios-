@@ -65,6 +65,13 @@ gravados em segmentos independentes (stop/start) para cada ficheiro ter cabeçal
 Canais: `agente` = `getUserMedia`; `cliente` = `getDisplayMedia` (é preciso escolher um
 separador e ligar «partilhar áudio do separador»).
 
+O medidor de cada canal é também o detector de voz que arranca a chamada, por isso é
+amostrado por um relógio de parede e pelo fio do áudio (`ScriptProcessor`), nunca por
+`requestAnimationFrame` — o Chrome pára o `requestAnimationFrame` nos separadores
+escondidos e a deteção deixava de funcionar com a app em segundo plano (o agente trabalha na
+Talkdesk/Nexus). Se a partilha do separador terminar sozinha, o auscultador volta a ser
+pedido no clique seguinte, sem ser preciso procurar o botão (`useCallAudio`).
+
 ### Transcrição local (motor por omissão)
 
 A transcrição é feita na própria API com `faster-whisper`
