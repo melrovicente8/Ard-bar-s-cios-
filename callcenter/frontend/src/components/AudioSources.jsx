@@ -49,6 +49,7 @@ export default function AudioSources({
   level,
   startChannel,
   stopChannel,
+  stopAuscultador,
   hasCall,
   onStartCall,
   listening,
@@ -61,13 +62,15 @@ export default function AudioSources({
         on={active.cliente}
         level={level.cliente}
         tone="bg-sky-400"
-        onClick={() => (active.cliente ? stopChannel("cliente") : startChannel("cliente"))}
+        onClick={() =>
+          active.cliente ? (stopAuscultador || stopChannel)("cliente") : startChannel("cliente")
+        }
         title={
           active.cliente
             ? listening
               ? "Auscultador à escuta — ao ouvir voz faz bip e liga o micro"
               : "Auscultador ligado"
-            : "Ligar o auscultador e escolher o separador com áudio"
+            : "Ligar o auscultador e escolher o que partilhar (Ecrã inteiro é o mais estável)"
         }
       />
       <Toggle

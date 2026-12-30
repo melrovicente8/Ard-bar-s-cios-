@@ -127,12 +127,13 @@ export default function App() {
     if (kind === "cliente") setAuscultadorCaiu(true);
   }, []);
 
-  const { active, level, startChannel, stopChannel, getCapture } = useCallAudio({
-    callIdRef,
-    onTurn: addTurn,
-    onError: onAudioError,
-    onChannelEnd: onAudioEnd,
-  });
+  const { active, level, aReligar, startChannel, stopChannel, stopAuscultador, getCapture } =
+    useCallAudio({
+      callIdRef,
+      onTurn: addTurn,
+      onError: onAudioError,
+      onChannelEnd: onAudioEnd,
+    });
 
   useEffect(() => {
     if (active.cliente) setAuscultadorCaiu(false);
@@ -440,6 +441,7 @@ export default function App() {
                 level={level}
                 startChannel={startChannel}
                 stopChannel={stopChannel}
+                stopAuscultador={stopAuscultador}
                 hasCall={inCall}
                 onStartCall={startCall}
                 listening={active.cliente && !inCall}
@@ -504,12 +506,15 @@ export default function App() {
         </div>
       </header>
 
-      {auscultadorCaiu && (
+      {(auscultadorCaiu || aReligar.cliente) && !active.cliente && (
         <div className="relative max-w-7xl mx-auto px-4 pt-3">
-          <div className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-200">
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-200">
             <span>
-              O auscultador desligou-se — sem ele a app não reconhece a entrada de chamada. Ao
-              próximo clique peço-te outra vez o separador com áudio.
+              O auscultador está desligado — sem ele a app não reconhece a entrada de chamada.{" "}
+              <strong className="font-semibold">Clica em qualquer sítio</strong> para eu voltar a
+              pedir o separador, ou usa o botão. Para a partilha não cair quando trocas de
+              separador, escolhe <strong className="font-semibold">Ecrã inteiro</strong> (ou a
+              janela) com «Partilhar áudio do sistema».
             </span>
             <button
               type="button"

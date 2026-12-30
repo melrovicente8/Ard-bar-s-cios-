@@ -72,6 +72,14 @@ escondidos e a deteção deixava de funcionar com a app em segundo plano (o agen
 Talkdesk/Nexus). Se a partilha do separador terminar sozinha, o auscultador volta a ser
 pedido no clique seguinte, sem ser preciso procurar o botão (`useCallAudio`).
 
+O navegador não deixa manter a captura à força — o Chrome fecha-a quando o agente carrega em
+«Parar partilha» ou fecha o separador. Por isso a app guarda em `localStorage` (`cc_auscultador`)
+que o auscultador deve estar ligado: depois de uma queda ou de uma recarga da página fica um
+pedido em fila e o primeiro clique (ou tecla) em qualquer sítio volta a pedir a partilha. A
+captura pede `surfaceSwitching` (trocar de separador sem a terminar), exclui o separador da
+própria app e usa um `CaptureController` com `no-focus-change`. Partilhar o **ecrã inteiro** ou a
+janela é mais estável do que um separador: sobrevive à troca de separadores.
+
 ### Transcrição local (motor por omissão)
 
 A transcrição é feita na própria API com `faster-whisper`

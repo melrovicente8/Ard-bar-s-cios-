@@ -1,6 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 const SEGMENT_MS = 7000; // cada excerto enviado para transcrição
+const INTENT_KEY = "cc_auscultador"; // quer o auscultador ligado, mesmo depois de recarregar
+
+function lerIntencao() {
+  try {
+    return localStorage.getItem(INTENT_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function guardarIntencao(ligado) {
+  try {
+    if (ligado) localStorage.setItem(INTENT_KEY, "1");
+    else localStorage.removeItem(INTENT_KEY);
+  } catch {
+    /* sem armazenamento: fica só a sessão */
+  }
+}
 
 function pickMime() {
   const options = [
@@ -28,6 +46,8 @@ function extensionFor(type = "") {
 export function useCallAudio({ callIdRef, onTurn, onError, onChannelEnd }) {
   const [active, setActive] = useState({ agente: false, cliente: false });
   const [level, setLevel] = useState({ agente: 0, cliente: 0 });
+  // Auscultador que queremos ligado mas o navegador ainda não devolveu.
+  const [aReligar, setAReligar] = useState({ cliente: false });
   const loops = useRef({});
   const arrancar = useRef({}); // pedido de captura a decorrer
   const queria = useRef({}); // o canal estava ligado quando caiu
@@ -36,9 +56,11 @@ export function useCallAudio({ callIdRef, onTurn, onError, onChannelEnd }) {
   const cancelarReligar = useCallback((kind) => {
     const handler = religar.current[kind];
     if (!handler) return;
-    window.removeEventListener("pointerdown", handler, true);
-    window.removeEventListener("keydown", handler, true);
+    ["pointerdown", "mousedown", "keydown", "touchend"].forEach((evento) =>
+      window.removeEventListener(evento, handler, true),
+    );
     delete religar.current[kind];
+    setAReligar((prev) => (prev[kind] ? { ...prev, [kind]: false } : prev));
   }, []);
 
   const startRef = useRef(null);
@@ -53,8 +75,10 @@ export function useCallAudio({ callIdRef, onTurn, onError, onChannelEnd }) {
         startRef.current?.(kind);
       };
       religar.current[kind] = handler;
-      window.addEventListener("pointerdown", handler, true);
-      window.addEventListener("keydown", handler, true);
+      ["pointerdown", "mousedown", "keydown", "touchend"].forEach((evento) =>
+        window.addEventListener(evento, handler, true),
+      );
+      setAReligar((prev) => (prev[kind] ? prev : { ...prev, [kind]: true }));
     },
     [cancelarReligar],
   );
@@ -203,10 +227,27 @@ export function useCallAudio({ callIdRef, onTurn, onError, onChannelEnd }) {
             audio: { echoCancellation: true, noiseSuppression: true },
           });
         } else {
-          capture = await navigator.mediaDevices.getDisplayMedia({
+          // Captura o mais estável que o navegador permite: `surfaceSwitching`
+          // deixa trocar de separador sem terminar a partilha e o
+          // CaptureController impede que o Chrome salte para o separador
+          // partilhado (perder o foco faz cair a captura).
+          const controller =
+            typeof CaptureController !== "undefined" ? new CaptureController() : null;
+          const opcoes = {
             video: true,
             audio: true,
-          });
+            systemAudio: "include",
+            surfaceSwitching: "include",
+            selfBrowserSurface: "exclude",
+            monitorTypeSurfaces: "include",
+          };
+          if (controller) opcoes.controller = controller;
+          capture = await navigator.mediaDevices.getDisplayMedia(opcoes);
+          try {
+            controller?.setFocusBehavior?.("no-focus-change");
+          } catch {
+            /* nem todos os navegadores deixam escolher o comportamento do foco */
+          }
           if (!capture.getAudioTracks().length) {
             capture.getTracks().forEach((t) => t.stop());
             throw new Error(
@@ -226,6 +267,7 @@ export function useCallAudio({ callIdRef, onTurn, onError, onChannelEnd }) {
       arrancar.current[kind] = false;
       queria.current[kind] = true;
       cancelarReligar(kind);
+      if (kind === "cliente") guardarIntencao(true);
 
       // O vídeo da partilha tem de ficar vivo: no Chrome, parar a pista de vídeo
       // termina a captura do separador e leva o áudio com ela. Gravamos e medimos
@@ -259,8 +301,32 @@ export function useCallAudio({ callIdRef, onTurn, onError, onChannelEnd }) {
     startRef.current = startChannel;
   }, [startChannel]);
 
+  // Se a página recarregar, a partilha cai com o documento. Ficamos com o
+  // pedido em fila: o primeiro clique em qualquer sítio volta a pedir o
+  // separador, sem ter de procurar o botão do auscultador.
+  useEffect(() => {
+    if (!lerIntencao()) return;
+    queria.current.cliente = true;
+    armarReligar("cliente");
+  }, [armarReligar]);
+
+  // Desligar de propósito esquece o pedido; uma queda não.
+  const stopAuscultador = useCallback(() => {
+    guardarIntencao(false);
+    stopChannel("cliente");
+  }, [stopChannel]);
+
   // Captura original (com vídeo) — usada para ler a imagem do separador partilhado.
   const getCapture = useCallback((kind) => loops.current[kind]?.capture || null, []);
 
-  return { active, level, startChannel, stopChannel, stopAll, getCapture };
+  return {
+    active,
+    level,
+    aReligar,
+    startChannel,
+    stopChannel,
+    stopAuscultador,
+    stopAll,
+    getCapture,
+  };
 }
