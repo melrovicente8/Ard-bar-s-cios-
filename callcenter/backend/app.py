@@ -527,10 +527,12 @@ Se um dado não estiver no texto, devolve string vazia nesse campo."""
 
 @app.post("/api/cliente/ecra")
 async def ler_ecra(imagem: UploadFile = File(...), ia: bool = True):
-    """Lê a fotografia do separador partilhado (Nexus) e extrai nome, PN e morada.
+    """Lê a fotografia do que está partilhado e extrai nome, PN, morada e número.
 
-    `ia=0` devolve só o que as regras do OCR encontram — é o que a leitura
-    automática usa, para não gastar a quota do Gemini de 12 em 12 segundos.
+    Com o ecrã inteiro partilhado a mesma imagem tem o Nexus e a app da Talkdesk,
+    por isso o número de quem liga também é lido daqui. `ia=0` devolve só o que as
+    regras do OCR encontram — é o que a leitura automática usa, para não gastar a
+    quota do Gemini de 12 em 12 segundos.
     """
     raw = await imagem.read()
     if len(raw) < 2000:

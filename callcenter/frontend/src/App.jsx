@@ -372,6 +372,15 @@ export default function App() {
     [inCall, notify, refreshHistory, shownCall?.id],
   );
 
+  // O número de quem liga é lido da app da Talkdesk no ecrã — só preenche se estiver vazio.
+  const preencherNumero = useCallback(
+    (numero) => {
+      if (!numero || identSaved.numero_contacto) return;
+      saveIdent({ ...identSaved, numero_contacto: numero });
+    },
+    [identSaved, saveIdent],
+  );
+
   // Dados do cliente copiados do Nexus: ficam na chamada e alimentam as sugestões e a ficha.
   const clienteSaved = shownCall
     ? {
@@ -558,7 +567,7 @@ export default function App() {
               Estás a partilhar um <strong className="font-semibold">separador</strong>: a app só
               ouve o áudio desse separador, por isso a chamada da Talkdesk fica de fora. Partilha o{" "}
               <strong className="font-semibold">ecrã inteiro</strong> (ou a janela da Talkdesk) com
-              «Partilhar áudio do sistema» ligado — ouves a chamada e continuo a ler o Nexus.
+              «Partilhar áudio do sistema» ligado — ouves a chamada e leio o Nexus e a Talkdesk.
             </span>
             <button
               type="button"
@@ -600,6 +609,7 @@ export default function App() {
               <CustomerInfo
                 saved={clienteSaved}
                 onSave={saveCliente}
+                onNumero={preencherNumero}
                 busy={savingCliente}
                 notify={notify}
                 getCapture={getCapture}
@@ -657,8 +667,9 @@ export default function App() {
             <p className="text-[11px] leading-relaxed text-slate-600 px-1">
               Dica: liga o microfone e, para ouvir o cliente, partilha o{" "}
               <strong className="font-medium text-slate-400">ecrã inteiro</strong> (ou a janela da
-              Talkdesk) com «Partilhar áudio do sistema» ligado — um separador partilhado só dá o
-              áudio desse separador. No fim, carrega em «Terminar e resumir».
+              Talkdesk) com «Partilhar áudio do sistema» ligado: assim ouço a chamada e leio o
+              Nexus e a Talkdesk. Um separador partilhado só dá o áudio desse separador. No fim,
+              carrega em «Terminar e resumir».
             </p>
           )}
         </aside>

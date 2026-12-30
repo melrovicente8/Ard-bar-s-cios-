@@ -52,7 +52,7 @@ function juntarDados(atual, dados) {
 // Dados do cliente copiados da aplicação Nexus (nome, PN, morada).
 // O Nexus é uma página interna: a app não a abre, por isso os dados são copiados
 // lá e colados aqui — a IA separa o nome, o PN e a morada.
-export default function CustomerInfo({ saved, onSave, busy, notify, getCapture }) {
+export default function CustomerInfo({ saved, onSave, onNumero, busy, notify, getCapture }) {
   const [nome, setNome] = useState(saved.cliente_nome || "");
   const [pn, setPn] = useState(saved.cliente_pn || "");
   const [morada, setMorada] = useState(saved.cliente_morada || "");
@@ -62,10 +62,15 @@ export default function CustomerInfo({ saved, onSave, busy, notify, getCapture }
   const [estado, setEstado] = useState(""); // "" | "a-ler" | "lido"
   const savedRef = useRef(saved);
   const ocupadoRef = useRef(false);
+  const numeroRef = useRef(onNumero);
 
   useEffect(() => {
     savedRef.current = saved;
   }, [saved]);
+
+  useEffect(() => {
+    numeroRef.current = onNumero;
+  }, [onNumero]);
 
   useEffect(() => {
     ocupadoRef.current = aColar || busy;
@@ -95,6 +100,8 @@ export default function CustomerInfo({ saved, onSave, busy, notify, getCapture }
           const imagem = await fotograma(capture);
           // Leitura automática sem IA: as regras chegam e não gastam a quota do Gemini.
           const dados = imagem ? await api.lerEcra(imagem, false) : null;
+          // O número de quem liga está na app da Talkdesk, no mesmo ecrã.
+          if (dados?.numero_contacto) numeroRef.current?.(dados.numero_contacto);
           const novo = dados ? juntarDados(savedRef.current || {}, dados) : null;
           if (novo) {
             setNome(novo.cliente_nome);
@@ -183,9 +190,11 @@ export default function CustomerInfo({ saved, onSave, busy, notify, getCapture }
         return;
       }
       const dados = await api.lerEcra(imagem);
-      const achou = dados.cliente_nome || dados.cliente_pn || dados.cliente_morada;
+      if (dados.numero_contacto) numeroRef.current?.(dados.numero_contacto);
+      const achou =
+        dados.cliente_nome || dados.cliente_pn || dados.cliente_morada || dados.numero_contacto;
       if (!achou) {
-        notify?.("Não encontrei o nome, PN ou morada na imagem. Tenta com o separador à vista.", "error");
+        notify?.("Não encontrei o nome, PN, morada nem o número na imagem. Tenta com o ecrã à vista.", "error");
         return;
       }
       setNome(dados.cliente_nome || "");

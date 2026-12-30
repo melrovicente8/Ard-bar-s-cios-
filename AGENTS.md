@@ -172,10 +172,14 @@ encaminhamentos POPR/PIFE, contactos). Cada bloco começado por `## ` é uma ent
   fotograma e chama `POST /api/cliente/ecra?ia=0` a cada 12 s (só as regras do OCR — a IA é
   reservada ao botão, para não gastar a quota do Gemini), preenche os campos vazios e guarda-os
   na chamada. O cartão recolhido continua a ler: `CustomerInfo` fica montado, escondido por CSS.
-- «Ler do ecrã» tira uma fotografia ao separador partilhado e lê-a por OCR
-  (`callcenter/backend/ocr.py`, tesseract `por` na imagem): procura os rótulos Nome/Morada e o
-  padrão `PT…` do PN. A IA melhora a separação quando está disponível; sem quota ficam as regras.
-  O browser não deixa ler o conteúdo do separador, por isso é a imagem que é lida.
+- «Ler do ecrã» tira uma fotografia ao que está partilhado e lê-a por OCR
+  (`callcenter/backend/ocr.py`, tesseract `por` na imagem, `--psm 3` porque o ecrã inteiro tem
+  várias janelas): procura os rótulos Nome/Morada, o padrão `PT…` do PN e o número de quem liga
+  na app da Talkdesk. A IA melhora a separação quando está disponível; sem quota ficam as regras.
+  O browser não deixa ler o conteúdo do ecrã, por isso é a imagem que é lida.
+- Com o **ecrã inteiro** partilhado a mesma fotograma tem o Nexus e a Talkdesk: o número lido
+  (`numero_contacto`, só quando há um único candidato no ecrã — PN e códigos postais são
+  ignorados) preenche o «Nº de contacto» da chamada se estiver vazio.
 - Esses dados entram no prompt das sugestões e da ficha/resumo. O nome do cliente é o do
   titular do contrato: não é usado como nome do interlocutor sem a chamada o confirmar.
 

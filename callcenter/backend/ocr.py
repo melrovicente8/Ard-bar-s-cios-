@@ -1,8 +1,10 @@
-"""Leitura da imagem do separador partilhado (Nexus).
+"""Leitura da imagem do que está partilhado (Nexus e app da Talkdesk).
 
 O browser não deixa a app ler o conteúdo de outro separador; a partilha só dá
-vídeo e áudio. Por isso a app tira uma fotografia ao separador partilhado e lê o
-texto dessa imagem com o tesseract (OCR), procurando o nome, o PN e a morada.
+vídeo e áudio. Por isso a app tira uma fotografia ao que está partilhado e lê o
+texto dessa imagem com o tesseract (OCR), procurando o nome, o PN e a morada do
+Nexus e o número de quem está a ligar na Talkdesk. Com o ecrã inteiro partilhado
+a mesma fotografia tem as duas aplicações.
 """
 import os
 import re
@@ -22,6 +24,14 @@ OUTROS_LABELS = re.compile(
     r"^(pn|nipc|nif|telefone|contacto|contrato|email|e-mail|tarifa|cliente|titular)\b",
     re.I,
 )
+# Número de quem liga, como a Talkdesk o mostra: 9 dígitos (2xx ou 9xx), com ou
+# sem indicativo e separadores.
+TELEFONE = re.compile(
+    r"(?:\+?351[\s.\-]?)?(?<![\d])(?:"
+    r"([29]\d{2})[\s.\-]?(\d{3})[\s.\-]?(\d{3})"  # 912 345 678
+    r"|([29]\d)[\s.\-]?(\d{3})[\s.\-]?(\d{2})[\s.\-]?(\d{2})"  # 91 234 56 78
+    r")(?![\d])"
+)
 
 
 def ler(imagem: bytes) -> str:
@@ -30,8 +40,10 @@ def ler(imagem: bytes) -> str:
     src.write(imagem)
     src.close()
     try:
+        # `--psm 3` (automático) é o que se porta melhor com o ecrã inteiro
+        # partilhado, onde há várias janelas e blocos de texto.
         result = subprocess.run(
-            ["tesseract", src.name, "stdout", "-l", "por", "--psm", "6"],
+            ["tesseract", src.name, "stdout", "-l", "por", "--psm", "3"],
             capture_output=True,
             timeout=60,
         )
@@ -73,8 +85,21 @@ def _valor_depois_de(linhas, padrao) -> str:
     return ""
 
 
+def _numero(linhas) -> str:
+    """Número de quem liga, só quando há um único candidato no ecrã."""
+    achados = set()
+    for linha in linhas:
+        # O PN e os códigos postais têm dígitos parecidos: não contam como número.
+        if PN.search(linha) or CODIGO_POSTAL.search(linha):
+            continue
+        for achado in TELEFONE.finditer(linha):
+            achados.add("".join(parte for parte in achado.groups() if parte))
+    # Com o ecrã inteiro à vista é fácil apanhar outro número: só se for inequívoco.
+    return next(iter(achados)) if len(achados) == 1 else ""
+
+
 def campos(texto: str) -> dict:
-    """Separa nome, PN e morada do texto reconhecido, sem inventar valores."""
+    """Separa nome, PN, morada e número do texto reconhecido, sem inventar valores."""
     linhas = [linha.strip() for linha in (texto or "").splitlines() if linha.strip()]
     pn = ""
     for linha in linhas:  # linha a linha: juntar tudo apanharia números da morada
@@ -94,4 +119,5 @@ def campos(texto: str) -> dict:
         "cliente_nome": _valor_depois_de(linhas, LABEL_NOME),
         "cliente_pn": pn,
         "cliente_morada": morada,
+        "numero_contacto": _numero(linhas),
     }
