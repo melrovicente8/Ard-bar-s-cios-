@@ -318,3 +318,58 @@ Envio do comprovativo de avaria.
 Notas:
 Caso se trate de pedidos de cadastro de rede consultar Pedido de Cadastro de Rede.
 Caso se trate de temas relacionados com o SIRJUE (para emissão do parecer de proximidade ou afastamento a linhas elétricas) consultar Parecer técnico distanciamento à Rede MT - Novas construções.
+
+## Redução temporária de potência (contador inteligente)
+
+Linha de Apoio ao Cliente e linha de Avarias. O tratamento é assegurado no E-Contact.
+Uma redução temporária de potência NÃO justifica que o cliente se encontre sem energia.
+
+Cliente reporta falta de energia e a instalação tem redução temporária de potência:
+- despistar com o cliente e confirmar que não tem energia elétrica;
+- confirmar que a data de atualização da ordem de trabalho não tem relação com o momento da avaria;
+- ao comunicar a avaria, colocar no campo "Informação adicional": "Não repor a potência".
+
+Comunicação para local de consumo (instalação Regular, sem OT de Configuração de ICP com execução nos últimos 2 meses): o sistema valida as OT Redução Temporária de Potência BTN, Reposição de Potência Contratada Urgente, Reposição de Potência Contratada BTN e Alteração Contratual BTN.
+- Sem OT de Redução Temporária de Potência Contratada nos últimos 2 meses → comunicação de avaria normal (Avaria de Local de Consumo).
+- Com OT nos últimos 2 meses → mensagem "Esta instalação tem uma Ordem de Trabalho de Redução Temporária de Potência no Estado XXXX e com data de início a [Data]" e lista "Tipo de Avaria": "Problema Relacionado com a Redução de Potência" ou "Continuar como uma comunicação de Avaria de Local de Consumo" (segue o fluxo normal de avaria).
+
+OT de Redução no estado OP ou OE, sem OT posterior de Reposição de Potência Contratada ou Alteração Contratual:
+- caixa "O Cliente deve falar com o seu comercializador", informação adicional e "Criar Solicitação";
+- informar: "Sr.(a) [cliente], a instalação tem uma redução temporária de potência. Para regularizar a situação deverá contactar o seu comercializador.";
+- comentário em E-Contact: "Cliente com Redução temporária de Potência. Deve falar com o comercializador";
+- solicitação criada: PIFE - Ped.Info-Outras / CM01 - Âmbito do Comercializador / 11 - Resolvido.
+
+O mesmo se aplica a OT de Redução no estado REAL sem OT posterior, e a REAL NEFE / OP ANUL / PAMI ANUL / PEDP ANUL com processo H021 em curso (mesma caixa, mesmo comentário, mesma solicitação PIFE CM01).
+
+OT de Redução REAL com OT posterior de Reposição de Potência Contratada ou Alteração Contratual no estado REAL NEFE ou ANUL: mesma caixa e mesma solicitação PIFE CM01 — o cliente deve falar com o seu comercializador.
+
+OT de Redução REAL com OT posterior de Reposição BTN ou Alteração Contratual no estado OP ou OE, dentro do Prazo de Execução:
+- caixa "Esta instalação tem uma Ordem do tipo [Tipo de Ordem] no estado [Estado] ainda dentro do prazo legal de execução. OT #XXXXXXXXXXXX | [ordem] | [data e hora de início] | [Estado]. O Cliente deve aguardar a execução da ordem";
+- informar que a reposição está em curso e dentro do prazo legal;
+- comentário: "Cliente com Redução temporária de Potência e com Reposição já gerada e dentro do prazo legal para a sua execução.";
+- solicitação criada: PIFP - Ped. Info - Cli/Prd PE / OT01 - Ordens de Trabalho / 11 - Resolvido.
+
+OT de Redução REAL com OT posterior de Reposição de Potência Contratada ou Alteração Contratual no estado REAL, OP/OE fora do prazo, ou PC/PEDP/PAMI:
+- caixa com a OT e "Tentar repor a Potência contratada remotamente no E-Contact";
+- potência reposta remotamente → comentário "Cliente com Redução temporária de Potência já regularizada. Potência Contratada reposta remotamente" e "Criar solicitação"; solicitação POPR - Pedido de Operação / MO01 - Religações/Religações Urgentes / 11 - Resolvido;
+- não foi possível repor → seguir "Redução temporária de potência: não foi possível repor remotamente".
+
+OT de Redução REAL NEFE / OP ANUL / PAMI ANUL / PEDP ANUL SEM processo H021 em curso: caixa "Esta instalação não tem um processo H021 em curso" e tentar repor a potência remotamente, com as mesmas duas saídas anteriores.
+
+## Redução temporária de potência: não foi possível repor remotamente
+
+Aplicar as regras das religações fora de prazo, conforme o horário.
+
+Dentro do horário de expediente (dias úteis, 08:00–18:00):
+1. comentário em E-Contact: "Cliente com Redução temporária de Potência já regularizada. Não foi possível repor a Potência contratada remotamente.";
+2. preencher o nome da pessoa de contacto e o campo Telefone;
+3. pressionar "Enviar Middle-Office".
+Solicitação criada: POPR - Pedido de Operação / MO01 - Religações/Religações Urgentes / 01 - Criado.
+
+Fora do horário de expediente (dias úteis 18:00–08:00 e dias não úteis):
+1. informar o cliente: "Vamos transmitir a informação aos nossos serviços técnicos e caso não seja possível a deslocação ao local voltamos a contactar.";
+2. informar o responsável de equipa, que contacta o Despacho conforme a localização geográfica do Local de Consumo e garante o registo em JUMP/NEXUS da decisão do despacho;
+3. o despacho valida se é possível enviar piquete, conforme o volume de avarias da zona:
+   - não é possível → proceder como dentro do horário de expediente ("Enviar Middle-Office"; POPR - Pedido de Operação / MO01 - Religações/Religações Urgentes / 01 - Criado);
+   - é possível → comentário "Cliente com Redução temporária de Potência já regularizada. Não foi possível repor a Potência contratada remotamente.", nome de contacto, Telefone, registar que o despacho foi contactado e "Criar Avaria".
+     Solicitação criada: COMC - Comunicação Cliente / AV01 - Âmbito da Linha de Avarias / 11 - Resolvido.
