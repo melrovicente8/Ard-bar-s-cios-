@@ -171,17 +171,29 @@ encaminhamentos POPR/PIFE, contactos). Cada bloco começado por `## ` é uma ent
   devolve `cliente_nome`, `cliente_pn`, `cliente_morada`; `PATCH /api/calls/{id}/cliente`
   guarda-os na chamada.
 - A leitura é automática: com o auscultador/separador partilhado, `CustomerInfo` tira um
-  fotograma e chama `POST /api/cliente/ecra?ia=0` a cada 12 s (só as regras do OCR — a IA é
-  reservada ao botão, para não gastar a quota do Gemini), preenche os campos vazios e guarda-os
-  na chamada. O cartão recolhido continua a ler: `CustomerInfo` fica montado, escondido por CSS.
+  fotograma a cada 12 s (relógio próprio: uma fotografia ou um pedido pendente não pára as
+  leituras seguintes) e chama `POST /api/cliente/ecra?ia=auto`, preenche os campos vazios e
+  guarda-os na chamada. O cartão recolhido continua a ler: `CustomerInfo` fica montado,
+  escondido por CSS.
+- `ia=auto` (a leitura automática) usa primeiro as regras do OCR e só chama a IA quando falta
+  algum campo, no máximo uma vez por minuto; `ia=1` (botão «Ler do ecrã») usa sempre a IA;
+  `ia=0` fica só pelas regras.
 - «Ler do ecrã» tira uma fotografia ao que está partilhado e lê-a por OCR
   (`callcenter/backend/ocr.py`, tesseract `por` na imagem, `--psm 3` porque o ecrã inteiro tem
   várias janelas): procura os rótulos Nome/Morada, o padrão `PT…` do PN e o número de quem liga
   na app da Talkdesk. A IA melhora a separação quando está disponível; sem quota ficam as regras.
   O browser não deixa ler o conteúdo do ecrã, por isso é a imagem que é lida.
 - Com o **ecrã inteiro** partilhado a mesma fotograma tem o Nexus e a Talkdesk: o número lido
-  (`numero_contacto`, só quando há um único candidato no ecrã — PN e códigos postais são
-  ignorados) preenche o «Nº de contacto» da chamada se estiver vazio.
+  (`numero_contacto`) preenche o «Nº de contacto» da chamada se estiver vazio. O número tem de
+  ser inequívoco: PN, códigos postais e NIF ficam de fora, e um bloco de 9 dígitos sem
+  indicativo nem separadores só conta se se repetir no ecrã.
+- `callcenter/frontend/src/lib/api.js` põe um prazo em todos os pedidos (30 s; 60 s no OCR) para
+  um pedido pendente não deixar o cartão «a ler» para sempre.
+- O tesseract corre em `asyncio.to_thread`: enquanto lê a imagem a API continua a responder
+  (transcrição e `/api/health`) — sem isso o healthcheck do compose falhava com 5 s de espera.
+- Limite conhecido do ecrã real: o PN está numa tabela pequena do Nexus e o OCR não o distingue
+  (fica vazio), e o número da Talkdesk só é lido se a janela da chamada estiver visível — com
+  «A Talkdesk já está aberta noutro separador» no ecrã não há número para ler.
 - Esses dados entram no prompt das sugestões e da ficha/resumo. O nome do cliente é o do
   titular do contrato: não é usado como nome do interlocutor sem a chamada o confirmar.
 

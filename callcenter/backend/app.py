@@ -525,20 +525,67 @@ Se um dado não estiver no texto, devolve string vazia nesse campo."""
     }
 
 
+# A IA só entra quando as regras não chegam, e nunca mais de uma vez por minuto:
+# é ela que separa nome, PN, morada e número quando o ecrã tem outra disposição.
+_ultima_ia_ecra = 0.0
+ESPERA_IA_ECRA = 60
+
+
+async def extrair_ecra(texto: str) -> dict:
+    """Separa nome, PN, morada e número do texto lido do ecrã partilhado."""
+    prompt = f"""És um assistente que lê o texto reconhecido de uma fotografia do ecrã de um
+agente de call center da E-Redes. No ecrã estão, tipicamente, a aplicação interna Nexus
+(dados do cliente) e a aplicação Talkdesk (a chamada).
+
+TEXTO LIDO DO ECRÃ:
+\"\"\"
+{texto[:6000]}
+\"\"\"
+
+Devolve APENAS JSON válido, sem markdown, com esta forma:
+{{"nome": "nome do titular do contrato (cliente), ou ''",
+  "pn": "código do PN / ponto de entrega (ex.: PT0002000…), ou ''",
+  "morada": "morada completa numa só linha, ou ''",
+  "numero": "número de telefone de quem está a ligar, só dígitos, ou ''"}}
+
+Regras: copia os valores tal como aparecem, sem inventar nem completar. Não uses o nome do
+agente. O número é o de quem liga (o contacto da chamada na Talkdesk), não um telefone da
+E-Redes nem um NIF. Se um dado não estiver no texto, devolve string vazia."""
+
+    raw = await gemini(prompt)
+    try:
+        data = clean_json(raw)
+    except (ValueError, json.JSONDecodeError):
+        raise HTTPException(status_code=502, detail="A IA devolveu um formato inesperado.")
+    numero = re.sub(r"\D", "", str(data.get("numero") or ""))
+    # «+351 912…» é o mesmo número nacional: fica só com os 9 dígitos.
+    if len(numero) == 12 and numero.startswith("351"):
+        numero = numero[3:]
+    return {
+        "cliente_nome": (data.get("nome") or "").strip(),
+        "cliente_pn": (data.get("pn") or "").strip(),
+        "cliente_morada": (data.get("morada") or "").strip(),
+        "numero_contacto": numero if len(numero) >= 9 else "",
+    }
+
+
 @app.post("/api/cliente/ecra")
-async def ler_ecra(imagem: UploadFile = File(...), ia: bool = True):
+async def ler_ecra(imagem: UploadFile = File(...), ia: str = "auto"):
     """Lê a fotografia do que está partilhado e extrai nome, PN, morada e número.
 
     Com o ecrã inteiro partilhado a mesma imagem tem o Nexus e a app da Talkdesk,
-    por isso o número de quem liga também é lido daqui. `ia=0` devolve só o que as
-    regras do OCR encontram — é o que a leitura automática usa, para não gastar a
-    quota do Gemini de 12 em 12 segundos.
+    por isso o número de quem liga também é lido daqui.
+    `ia=1` usa sempre a IA; `ia=auto` (o que a leitura automática usa) começa pelas
+    regras e só chama a IA quando falta algum campo, no máximo uma vez por minuto;
+    `ia=0` fica só pelas regras.
     """
     raw = await imagem.read()
     if len(raw) < 2000:
         raise HTTPException(status_code=422, detail="A imagem do separador veio vazia.")
     try:
-        texto = nexus_ocr.ler(raw)
+        # O tesseract é pesado: fora do ciclo do servidor, para a transcrição e o
+        # resto da API continuarem a responder enquanto a imagem é lida.
+        texto = await asyncio.to_thread(nexus_ocr.ler, raw)
     except (RuntimeError, subprocess.SubprocessError) as exc:
         log.warning("OCR falhou: %s", exc)
         raise HTTPException(status_code=503, detail="Não consegui ler a imagem do separador.")
@@ -549,11 +596,21 @@ async def ler_ecra(imagem: UploadFile = File(...), ia: bool = True):
         )
 
     dados = nexus_ocr.campos(texto)
-    # Se a IA estiver disponível, ela separa melhor os campos; se não, ficam as regras.
-    if ia and GEMINI_API_KEY and not gemini_em_baixa():
+    modo = (ia or "auto").strip().lower()
+    pode_ia = bool(GEMINI_API_KEY) and not gemini_em_baixa()
+    falta = not all(dados.values())
+    global _ultima_ia_ecra
+    if modo in ("1", "true", "sim"):
+        usar_ia = pode_ia
+    elif modo in ("auto", ""):
+        usar_ia = pode_ia and falta and time.monotonic() - _ultima_ia_ecra >= ESPERA_IA_ECRA
+    else:
+        usar_ia = False
+    if usar_ia:
+        _ultima_ia_ecra = time.monotonic()
         try:
-            ia = await extrair_cliente(TextoIn(texto=texto[:6000]))
-            dados = {campo: ia.get(campo) or valor for campo, valor in dados.items()}
+            lido = await extrair_ecra(texto)
+            dados = {campo: lido.get(campo) or valor for campo, valor in dados.items()}
         except HTTPException as exc:
             if exc.status_code == 503:
                 marcar_gemini_em_baixa()

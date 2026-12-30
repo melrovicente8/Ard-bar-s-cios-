@@ -8,7 +8,11 @@ async function fotograma(capture) {
   const video = document.createElement("video");
   video.muted = true;
   video.srcObject = new MediaStream(capture.getVideoTracks());
-  await video.play();
+  // Se o navegador não der o primeiro fotograma, a leitura seguinte tenta outra vez.
+  await Promise.race([
+    video.play().catch(() => {}),
+    new Promise((resolve) => setTimeout(resolve, 1500)),
+  ]);
   // Um separador acabado de partilhar demora a dar o primeiro fotograma.
   for (let i = 0; i < 20 && !video.videoWidth; i += 1) {
     await new Promise((resolve) => setTimeout(resolve, 100));
@@ -24,13 +28,24 @@ async function fotograma(capture) {
   canvas.getContext("2d").drawImage(video, 0, 0);
   video.pause();
   video.srcObject = null;
-  return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
+  return new Promise((resolve) => {
+    let feito = false;
+    const fim = (blob) => {
+      if (feito) return;
+      feito = true;
+      resolve(blob);
+    };
+    setTimeout(() => fim(null), 3000);
+    canvas.toBlob(fim, "image/jpeg", 0.9);
+  });
 }
 
 // Junta o que já está guardado com o que foi lido. Devolve null quando não há nada
 // de novo. Um PN diferente significa outro cliente: aí os três campos são trocados.
 function juntarDados(atual, dados) {
-  const nome = atual.cliente_nome || "";
+  // Uma sigla lida por engano («TT») não conta como nome já preenchido.
+  const guardado = atual.cliente_nome || "";
+  const nome = /^[A-ZÀ-Ú]{1,3}$/.test(guardado) ? "" : guardado;
   const pn = atual.cliente_pn || "";
   const morada = atual.cliente_morada || "";
   const outroCliente = Boolean(dados.cliente_pn) && Boolean(pn) && dados.cliente_pn !== pn;
@@ -86,42 +101,39 @@ export default function CustomerInfo({ saved, onSave, onNumero, busy, notify, ge
   // sozinha e preenche o nome, o PN e a morada sem ser preciso carregar em nada.
   useEffect(() => {
     let parado = false;
-    let timer = null;
+    let ocupadoAte = 0;
     const passo = async () => {
-      if (parado) return;
+      if (parado || Date.now() < ocupadoAte || ocupadoRef.current) return;
       const capture = getCapture?.("cliente");
-      if (!capture?.getVideoTracks?.().length) {
-        timer = setTimeout(passo, 2000); // auscultador desligado: espera por ele
-        return;
-      }
-      if (!ocupadoRef.current) {
-        setEstado("a-ler");
-        try {
-          const imagem = await fotograma(capture);
-          // Leitura automática sem IA: as regras chegam e não gastam a quota do Gemini.
-          const dados = imagem ? await api.lerEcra(imagem, false) : null;
-          // O número de quem liga está na app da Talkdesk, no mesmo ecrã.
-          if (dados?.numero_contacto) numeroRef.current?.(dados.numero_contacto);
-          const novo = dados ? juntarDados(savedRef.current || {}, dados) : null;
-          if (novo) {
-            setNome(novo.cliente_nome);
-            setPn(novo.cliente_pn);
-            setMorada(novo.cliente_morada);
-            onSave(novo);
-            setEstado("lido");
-          } else {
-            setEstado("");
-          }
-        } catch {
-          setEstado(""); // sem texto no ecrã ou OCR indisponível: tenta mais tarde
+      if (!capture?.getVideoTracks?.().length) return; // auscultador desligado: espera por ele
+      // Um pedido pendente não pode parar as leituras seguintes.
+      ocupadoAte = Date.now() + 20000;
+      setEstado("a-ler");
+      try {
+        const imagem = await fotograma(capture);
+        // As regras primeiro; a IA só entra quando elas não chegam (ver a API).
+        const dados = imagem ? await api.lerEcra(imagem) : null;
+        // O número de quem liga está na app da Talkdesk, no mesmo ecrã.
+        if (dados?.numero_contacto) numeroRef.current?.(dados.numero_contacto);
+        const novo = dados ? juntarDados(savedRef.current || {}, dados) : null;
+        if (novo) {
+          setNome(novo.cliente_nome);
+          setPn(novo.cliente_pn);
+          setMorada(novo.cliente_morada);
+          onSave(novo);
+          setEstado("lido");
+        } else {
+          setEstado("");
         }
+      } catch {
+        setEstado(""); // sem texto no ecrã ou OCR indisponível: tenta mais tarde
       }
-      if (!parado) timer = setTimeout(passo, 12000);
     };
-    timer = setTimeout(passo, 800);
+    const timer = setInterval(passo, 12000);
+    passo();
     return () => {
       parado = true;
-      clearTimeout(timer);
+      clearInterval(timer);
     };
   }, [getCapture, onSave]);
 
@@ -189,7 +201,7 @@ export default function CustomerInfo({ saved, onSave, onNumero, busy, notify, ge
         notify?.("Ainda não consigo ver o separador partilhado — tenta outra vez.", "error");
         return;
       }
-      const dados = await api.lerEcra(imagem);
+      const dados = await api.lerEcra(imagem, 1);
       if (dados.numero_contacto) numeroRef.current?.(dados.numero_contacto);
       const achou =
         dados.cliente_nome || dados.cliente_pn || dados.cliente_morada || dados.numero_contacto;

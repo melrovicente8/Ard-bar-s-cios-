@@ -11,15 +11,25 @@ import re
 import subprocess
 import tempfile
 
-# Rótulos usados na página do cliente no Nexus.
-LABEL_NOME = re.compile(r"^(nome|nome do cliente|titular|cliente)\b[:\s]*(.*)$", re.I)
-LABEL_MORADA = re.compile(
-    r"^(morada|endere[cç]o|local de entrega|local de consumo)\b[:\s]*(.*)$", re.I
+# Rótulos usados na página do cliente no Nexus. Os mais longos vêm primeiro para
+# «nome do cliente» não ficar como rótulo «nome» e valor «do cliente».
+LABEL_NOME = re.compile(
+    r"^(nome do cliente|nome completo|nome|titular do contrato|titular|cliente)"
+    r"\s*[:\-–]?\s*(.*)$",
+    re.I,
 )
+LABEL_MORADA = re.compile(
+    r"^(morada de entrega|morada|endere[cç]o|local de entrega|local de consumo)"
+    r"\s*[:\-–]?\s*(.*)$",
+    re.I,
+)
+# Pedaços do próprio rótulo e siglas ("TT", "PN") não são dados.
+PEDACO_DO_ROTULO = re.compile(r"^(do|da|de)\b", re.I)
 # O OCR troca dígitos por letras parecidas, por isso aceitam-se letras e depois
 # só se guardam os dígitos (ver `_pn`).
 PN = re.compile(r"\bPT[0-9A-Za-z| \t]{10,40}")
 CODIGO_POSTAL = re.compile(r"\b\d{4}-\d{3}\b")
+LABEL_NIF = re.compile(r"\b(nif|nipc|contribuinte)\b", re.I)
 OUTROS_LABELS = re.compile(
     r"^(pn|nipc|nif|telefone|contacto|contrato|email|e-mail|tarifa|cliente|titular)\b",
     re.I,
@@ -71,6 +81,17 @@ def _pn(valor: str) -> str:
     return f"PT{digitos}" if len(digitos) >= 10 else ""
 
 
+def _util(valor: str) -> bool:
+    """Parece mesmo um dado e não um pedaço do rótulo nem uma sigla."""
+    if not valor:
+        return False
+    if PEDACO_DO_ROTULO.match(valor):
+        return False
+    if len(valor) <= 3 and valor.isupper():  # «TT», «PN», «NIF»
+        return False
+    return True
+
+
 def _valor_depois_de(linhas, padrao) -> str:
     """Valor à frente do rótulo ou, se estiver vazio, a linha seguinte."""
     for i, linha in enumerate(linhas):
@@ -78,24 +99,38 @@ def _valor_depois_de(linhas, padrao) -> str:
         if not achado:
             continue
         valor = (achado.group(2) or "").strip(" :.-")
-        if valor:
+        if _util(valor):
             return valor
-        if i + 1 < len(linhas) and not OUTROS_LABELS.match(linhas[i + 1]):
+        if (
+            i + 1 < len(linhas)
+            and not OUTROS_LABELS.match(linhas[i + 1])
+            and _util(linhas[i + 1])
+        ):
             return linhas[i + 1]
     return ""
 
 
 def _numero(linhas) -> str:
-    """Número de quem liga, só quando há um único candidato no ecrã."""
-    achados = set()
+    """Número de quem liga, distinguindo-o dos NIF e de outros números do ecrã."""
+    pontos = {}
     for linha in linhas:
-        # O PN e os códigos postais têm dígitos parecidos: não contam como número.
-        if PN.search(linha) or CODIGO_POSTAL.search(linha):
+        # O PN, os códigos postais e o NIF têm dígitos parecidos: não contam.
+        if PN.search(linha) or CODIGO_POSTAL.search(linha) or LABEL_NIF.search(linha):
             continue
         for achado in TELEFONE.finditer(linha):
-            achados.add("".join(parte for parte in achado.groups() if parte))
-    # Com o ecrã inteiro à vista é fácil apanhar outro número: só se for inequívoco.
-    return next(iter(achados)) if len(achados) == 1 else ""
+            numero = "".join(parte for parte in achado.groups() if parte)
+            # Um telefone aparece com indicativo ou separadores; um NIF aparece
+            # como um bloco de 9 dígitos. Repetir-se no ecrã também conta.
+            pontos[numero] = pontos.get(numero, 0) + (
+                2 if re.search(r"[^\d]", achado.group(0)) else 1
+            )
+    ordenado = sorted(pontos.items(), key=lambda par: -par[1])
+    if not ordenado:
+        return ""
+    # Com o ecrã inteiro à vista aparecem vários números: fica o inequívoco.
+    if ordenado[0][1] >= 2 and (len(ordenado) == 1 or ordenado[0][1] > ordenado[1][1]):
+        return ordenado[0][0]
+    return ""
 
 
 def campos(texto: str) -> dict:
