@@ -46,6 +46,9 @@ function extensionFor(type = "") {
 export function useCallAudio({ callIdRef, onTurn, onError, onChannelEnd }) {
   const [active, setActive] = useState({ agente: false, cliente: false });
   const [level, setLevel] = useState({ agente: 0, cliente: 0 });
+  // O nível também fica fora do estado: o detector de voz lê-o a cada 100 ms
+  // sem depender de um novo render.
+  const levelRef = useRef({ agente: 0, cliente: 0 });
   // Auscultador que queremos ligado mas o navegador ainda não devolveu.
   const [aReligar, setAReligar] = useState({ cliente: false });
   // O que está partilhado: "browser" (separador), "window" ou "monitor" (ecrã).
@@ -110,6 +113,7 @@ export function useCallAudio({ callIdRef, onTurn, onError, onChannelEnd }) {
     loop.ctx?.close().catch(() => {});
     delete loops.current[kind];
     setActive((prev) => ({ ...prev, [kind]: false }));
+    levelRef.current[kind] = 0;
     setLevel((prev) => ({ ...prev, [kind]: 0 }));
     if (kind === "cliente") setSurface(null);
   }, [cancelarReligar]);
@@ -195,6 +199,7 @@ export function useCallAudio({ callIdRef, onTurn, onError, onChannelEnd }) {
         let sum = 0;
         for (let i = 0; i < buffer.length; i += 1) sum += buffer[i];
         const value = Math.min(1, sum / buffer.length / 90);
+        levelRef.current[kind] = value;
         setLevel((prev) => (prev[kind] === value ? prev : { ...prev, [kind]: value }));
       };
       // Duas fontes para o mesmo medidor: o relógio de parede (o navegador
@@ -333,6 +338,7 @@ export function useCallAudio({ callIdRef, onTurn, onError, onChannelEnd }) {
   return {
     active,
     level,
+    levelRef,
     aReligar,
     surface,
     startChannel,

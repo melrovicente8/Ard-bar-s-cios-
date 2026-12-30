@@ -130,6 +130,7 @@ export default function App() {
   const {
     active,
     level,
+    levelRef,
     aReligar,
     surface,
     startChannel,
@@ -242,6 +243,10 @@ export default function App() {
   const startCall = useCallback(async () => {
     if (starting) return;
     setStarting(true);
+    // O microfone abre já, mal se ouve som no auscultador — antes do bip e da
+    // criação da chamada — para as primeiras palavras não se perderem.
+    const tinhaMicro = active.agente;
+    startChannel("agente");
     try {
       await beep(); // bip antes de a chamada começar
       const created = await api.startCall({ ...pendingIdent, ...pendingCliente });
@@ -255,39 +260,55 @@ export default function App() {
       setSeconds(0);
       lastSuggestAt.current = 0;
       draftTurns.current = -1;
-      await startChannel("agente");
       refreshHistory();
     } catch (err) {
+      // Sem chamada criada, o microfone não fica ligado a gravar para o nada.
+      if (!tinhaMicro) stopChannel("agente");
       notify(err.message);
     } finally {
       setStarting(false);
     }
-  }, [notify, pendingCliente, pendingIdent, refreshHistory, startChannel, starting]);
+  }, [
+    active.agente,
+    notify,
+    pendingCliente,
+    pendingIdent,
+    refreshHistory,
+    startChannel,
+    starting,
+    stopChannel,
+  ]);
 
-  // Auscultador ligado à escuta: ao ouvir voz na chamada, arranca sozinho
-  // (bip + microfone + transcrição) sem ninguém carregar em nada.
-  const detection = useRef({ started: 0, fired: false });
+  // Auscultador ligado à escuta: assim que ouve som na chamada, o microfone
+  // abre e a chamada arranca sozinha (com bip), sem ninguém carregar em nada.
+  // A deteção lê o nível do medidor por um relógio: com o separador escondido
+  // não há renders a cada amostra, e a voz pode manter o nível no mesmo valor.
+  const detection = useRef({ started: 0, lastLoud: 0, fired: false });
   const resumeAt = useRef(0);
   useEffect(() => {
-    const emChamada = call?.status === "em_curso";
-    if (emChamada || !active.cliente) {
-      detection.current = { started: 0, fired: false };
+    if (call?.status === "em_curso" || !active.cliente) {
+      detection.current = { started: 0, lastLoud: 0, fired: false };
       return;
     }
-    if (Date.now() < resumeAt.current) return; // pausa depois de terminar a chamada
-    if (level.cliente < 0.06) {
-      detection.current.started = 0;
-      return;
-    }
-    if (!detection.current.started) {
-      detection.current.started = Date.now();
-      return;
-    }
-    if (detection.current.fired) return;
-    if (Date.now() - detection.current.started < 450) return;
-    detection.current.fired = true;
-    startCall();
-  }, [active.cliente, call?.status, level.cliente, startCall]);
+    const timer = setInterval(() => {
+      const det = detection.current;
+      if (det.fired || callIdRef.current) return;
+      if (Date.now() < resumeAt.current) return; // pausa depois de terminar a chamada
+      const agora = Date.now();
+      if (levelRef.current.cliente >= 0.06) det.lastLoud = agora;
+      else if (agora - det.lastLoud > 600) {
+        // Silêncio: volta a esperar pelo início da fala. Uma pausa curta na
+        // fala (respirar, hesitar) não reinicia a deteção.
+        det.started = 0;
+        return;
+      }
+      if (!det.started) det.started = agora;
+      if (agora - det.started < 300) return; // confirma que é voz e não um estalido
+      det.fired = true;
+      startCall(); // abre o microfone já e cria a chamada
+    }, 100);
+    return () => clearInterval(timer);
+  }, [active.cliente, call?.status, levelRef, startCall]);
 
   const endCall = useCallback(async () => {
     const id = callIdRef.current;

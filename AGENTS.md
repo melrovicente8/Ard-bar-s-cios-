@@ -69,7 +69,9 @@ O medidor de cada canal é também o detector de voz que arranca a chamada, por 
 amostrado por um relógio de parede e pelo fio do áudio (`ScriptProcessor`), nunca por
 `requestAnimationFrame` — o Chrome pára o `requestAnimationFrame` nos separadores
 escondidos e a deteção deixava de funcionar com a app em segundo plano (o agente trabalha na
-Talkdesk/Nexus). Se a partilha do separador terminar sozinha, o auscultador volta a ser
+Talkdesk/Nexus). A deteção lê o nível por um relógio de 100 ms (`levelRef` do `useCallAudio`),
+não pelos renders, tolera pausas curtas na fala e, ao confirmar som, abre o microfone logo —
+antes do bip e da criação da chamada — para as primeiras palavras não se perderem. Se a partilha do separador terminar sozinha, o auscultador volta a ser
 pedido no clique seguinte, sem ser preciso procurar o botão (`useCallAudio`).
 
 O navegador não deixa manter a captura à força — o Chrome fecha-a quando o agente carrega em
