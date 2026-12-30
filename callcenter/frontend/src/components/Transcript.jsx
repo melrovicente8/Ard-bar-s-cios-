@@ -26,7 +26,7 @@ export default function Transcript({ turns, onAddTurn, disabled, customerName, a
   };
 
   return (
-    <section className="rounded-xl border border-slate-800 bg-slate-900/50 flex flex-col min-h-[240px] lg:h-[calc(100vh-250px)]">
+    <section className="rounded-xl border border-slate-800 bg-slate-900/50 flex flex-col h-[55vh] min-h-[220px] lg:h-[calc(100vh-250px)]">
       <div className="flex items-center justify-between px-3 py-2 border-b border-slate-800">
         <h2 className="text-sm font-semibold text-slate-200">Transcrição em direto</h2>
         <span className="text-[11px] text-slate-500">{turns.length} falas</span>

@@ -53,17 +53,19 @@ function FichaValue({ field, value }) {
 
 export default function Summary({ summary, call }) {
   const [copied, setCopied] = useState(false);
+  const [notesCopied, setNotesCopied] = useState(false);
   const [showNumber, setShowNumber] = useState(false);
+  const [contingencia, setContingencia] = useState(false);
   if (!summary) return null;
 
   const ficha = summary.ficha || {};
   // O interlocutor pode não ser o titular do contrato (TT): nome e relação sempre em destaque.
   const nome = ficha.nome_interlocutor || ficha.nome_relacionamento || "";
   const relacao = ficha.relacao_tt || "";
-  const rows = fichaRows(summary, call);
+  const rows = fichaRows(summary, call, { contingencia });
 
   const plain = ficha.id
-    ? fichaText(summary, call)
+    ? fichaText(summary, call, { contingencia })
     : [
         summary.resumo,
         summary.pontos_chave?.length ? `\nPontos-chave:\n- ${summary.pontos_chave.join("\n- ")}` : "",
@@ -77,6 +79,13 @@ export default function Summary({ summary, call }) {
     if (await copyText(plain)) {
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
+    }
+  };
+
+  const copyNotes = async () => {
+    if (await copyText(summary.resumo)) {
+      setNotesCopied(true);
+      setTimeout(() => setNotesCopied(false), 1500);
     }
   };
 
@@ -106,6 +115,16 @@ export default function Summary({ summary, call }) {
         </button>
       </div>
 
+      <label className="mb-2 flex items-center gap-1.5 text-[11px] text-slate-400 cursor-pointer select-none">
+        <input
+          type="checkbox"
+          checked={contingencia}
+          onChange={(event) => setContingencia(event.target.checked)}
+          className="w-3 h-3 accent-emerald-500"
+        />
+        Plano de Contingência (P/C)
+      </label>
+
       {ficha.id && (
         <div className="mb-2 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 py-2">
           <p className="text-[10px] uppercase tracking-wide text-sky-300/80">
@@ -131,7 +150,7 @@ export default function Summary({ summary, call }) {
             <div key={row.key} className="flex items-start justify-between gap-3 px-3 py-1.5">
               <dt className="text-[11px] text-slate-400 shrink-0 pt-0.5">{row.label}</dt>
               <dd className="text-right min-w-0">
-                {row.key === "numero_contacto" && call?.numero_contacto ? (
+                {row.key === "contacto" && call?.numero_contacto ? (
                   <span className="inline-flex items-center gap-1">
                     <span className="font-mono text-[12px] text-slate-200">
                       {showNumber ? call.numero_contacto : row.value}
@@ -173,9 +192,20 @@ export default function Summary({ summary, call }) {
 
       {ficha.id && summary.resumo && (
         <div className="mt-3 rounded-xl bg-slate-950/60 border border-slate-800 px-3 py-2">
-          <p className="text-[10px] uppercase tracking-wide text-slate-500 mb-0.5">
-            Notas da chamada
-          </p>
+          <div className="flex items-center justify-between gap-2 mb-0.5">
+            <p className="text-[10px] uppercase tracking-wide text-slate-500">
+              Notas da chamada
+            </p>
+            <button
+              type="button"
+              onClick={copyNotes}
+              title="Copiar as notas da chamada"
+              aria-label="Copiar as notas da chamada"
+              className="rounded p-0.5 text-slate-500 hover:text-slate-200"
+            >
+              {notesCopied ? <Check className="w-3 h-3" /> : <ClipboardCopy className="w-3 h-3" />}
+            </button>
+          </div>
           <p className="text-[12px] text-slate-200 leading-relaxed">{summary.resumo}</p>
         </div>
       )}

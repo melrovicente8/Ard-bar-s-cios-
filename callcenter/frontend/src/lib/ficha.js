@@ -3,9 +3,7 @@ import { mascararNumero } from "./numero";
 // Campos da ficha de contacto, na ordem usada na app de registo de atendimento.
 // O nome do interlocutor e a relação com o TT aparecem em destaque, acima da ficha.
 export const FIELDS = [
-  { key: "id", label: "ID", text: true },
-  { key: "numero_contacto", label: "Nº de contacto", text: true },
-  { key: "talkdesk_call_id", label: "ID chamada (Talkdesk)", text: true },
+  { key: "talkdesk_call_id", label: "ID", text: true },
   { key: "validacao_dados", label: "Validação dados/Legitimidade" },
   { key: "bd_actualizada", label: "BD" },
   { key: "custos", label: "Custos" },
@@ -16,27 +14,40 @@ export const FIELDS = [
   { key: "motivo", label: "Motivo do contacto", text: true },
 ];
 
+// Em Plano de Contingência a ficha leva estes valores fixos.
+const CONTINGENCIA = {
+  talkdesk_call_id: "P/C",
+  validacao_dados: "S",
+  bd_actualizada: "P/C",
+  custos: "NA",
+  siga: "P/C",
+  reagendamento_17h: "NA",
+  satisfacao: "P/C",
+};
+
 // Linhas da ficha prontas a colar na app de registo.
-export function fichaRows(summary, call) {
+export function fichaRows(summary, call, { contingencia = false } = {}) {
   const ficha = summary?.ficha || {};
   return FIELDS.map((field) => {
     let value = ficha[field.key] || "";
-    if (field.key === "id") value = call?.id || ficha.id || "";
-    // O número vem da Talkdesk e fica sempre mascarado na ficha.
-    if (field.key === "numero_contacto") value = mascararNumero(call?.numero_contacto);
+    // O ID é o da chamada na Talkdesk; o número de entrada fica no Contacto.
     if (field.key === "talkdesk_call_id") value = call?.talkdesk_call_id || "";
+    if (field.key === "contacto") {
+      value = mascararNumero(call?.numero_contacto) || ficha.contacto || "";
+    }
+    if (contingencia && CONTINGENCIA[field.key]) value = CONTINGENCIA[field.key];
     return { ...field, value };
   });
 }
 
 // Texto da ficha (com o interlocutor e a relação com o TT) para copiar.
-export function fichaText(summary, call) {
+export function fichaText(summary, call, options) {
   const ficha = summary?.ficha || {};
   if (!ficha.id) return "";
   const nome = ficha.nome_interlocutor || ficha.nome_relacionamento || "";
   const relacao = ficha.relacao_tt || "";
   return [
-    `Cliente/interlocutor: ${nome || "—"}${relacao ? ` (${relacao})` : ""}`,
-    ...fichaRows(summary, call).map((row) => `${row.label}: ${row.value}`),
+    `Nome e relacionamento: ${nome}${relacao ? ` - ${relacao}` : ""}`,
+    ...fichaRows(summary, call, options).map((row) => `${row.label}: ${row.value}`),
   ].join("\n");
 }

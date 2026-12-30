@@ -3,7 +3,7 @@ import { Check, ClipboardCopy, PhoneCall, PhoneOff, Radio } from "lucide-react";
 import { api } from "./lib/api";
 import { fichaText } from "./lib/ficha";
 import { copyText } from "./lib/clipboard";
-import { beep } from "./lib/beep";
+import { beep, beepEnd } from "./lib/beep";
 import { useCallAudio } from "./hooks/useCallAudio";
 import AudioSources from "./components/AudioSources";
 import CallIdentity from "./components/CallIdentity";
@@ -91,7 +91,7 @@ export default function App() {
     [notify],
   );
 
-  const { active, level, startChannel, stopChannel, stopAll } = useCallAudio({
+  const { active, level, startChannel, stopChannel } = useCallAudio({
     callIdRef,
     onTurn: addTurn,
     onError: (message) => notify(message),
@@ -202,7 +202,8 @@ export default function App() {
     if (!id || ending) return;
     setEnding(true);
     resumeAt.current = Date.now() + 5000;
-    stopAll();
+    beepEnd(); // som de fim de chamada no auscultador
+    stopChannel("agente"); // o auscultador fica ligado, à escuta da próxima chamada
     try {
       const data = await api.endCall(id);
       setSummary(data.summary);
@@ -215,7 +216,7 @@ export default function App() {
     } finally {
       setEnding(false);
     }
-  }, [ending, notify, refreshHistory, stopAll]);
+  }, [ending, notify, refreshHistory, stopChannel]);
 
   const openHistory = useCallback((entry) => {
     setViewing(entry);

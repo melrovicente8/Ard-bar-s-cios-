@@ -93,6 +93,9 @@ encaminhamentos POPR/PIFE, contactos). Cada bloco começado por `## ` é uma ent
   ficha já preenchida sem terminar a chamada.
 - `POST /api/calls/{id}/end` reutiliza o `draft` quando o número de falas não mudou, por isso
   terminar é imediato (~0,02 s em vez de ~1,5 s).
+- A ficha mostra só o ID da Talkdesk (o ID interno da chamada não aparece) e o número de
+  entrada vai para o campo «Contacto», mascarado. O checkbox «Plano de Contingência (P/C)»
+  troca os valores para P/C, S e NA (`callcenter/frontend/src/lib/ficha.js`).
 - Copiar passa por `callcenter/frontend/src/lib/clipboard.js` (Clipboard API e, quando o
   iframe da pré-visualização a bloqueia, `execCommand`). A cópia não é verificável no browser
   automático — o documento não tem foco e a API responde `NotAllowedError`.

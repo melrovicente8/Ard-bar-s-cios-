@@ -1,22 +1,38 @@
-// Bip curto antes de cada chamada (Web Audio, sem ficheiros de áudio).
-export async function beep() {
+// Bips da chamada (Web Audio, sem ficheiros de áudio).
+// `beep` marca o início e `beepEnd` marca o fim da chamada no auscultador.
+async function play(notes) {
   try {
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) return;
     const ctx = new Ctx();
-    const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    osc.type = "sine";
-    osc.frequency.value = 880;
-    gain.gain.setValueAtTime(0.0001, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.3, ctx.currentTime + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.2);
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(ctx.currentTime);
-    osc.stop(ctx.currentTime + 0.22);
-    await new Promise((resolve) => setTimeout(resolve, 320));
+    gain.gain.value = 0.3;
+    gain.connect(ctx.destination);
+    const total = notes.reduce((sum, note) => sum + note.dur, 0);
+    let at = ctx.currentTime;
+    for (const note of notes) {
+      const osc = ctx.createOscillator();
+      osc.type = "sine";
+      osc.frequency.value = note.hz;
+      osc.connect(gain);
+      osc.start(at);
+      osc.stop(at + note.dur);
+      at += note.dur;
+    }
+    await new Promise((resolve) => setTimeout(resolve, total * 1000 + 80));
     await ctx.close();
   } catch {
     /* som bloqueado pelo navegador — a chamada arranca à mesma */
   }
+}
+
+export function beep() {
+  return play([{ hz: 880, dur: 0.22 }]);
+}
+
+export function beepEnd() {
+  return play([
+    { hz: 660, dur: 0.18 },
+    { hz: 440, dur: 0.26 },
+  ]);
 }
