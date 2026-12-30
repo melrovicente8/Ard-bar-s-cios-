@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from typing import List, Literal, Optional
 
 import httpx
+import talkdesk as td
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -316,7 +317,14 @@ async def health():
         "ai": bool(GEMINI_API_KEY),
         "model": GEMINI_MODEL,
         "transcribe_model": GEMINI_TRANSCRIBE_MODEL,
+        "talkdesk": td.configurado(),
     }
+
+
+@app.get("/api/talkdesk/estado")
+async def talkdesk_estado():
+    """Confirma se as credenciais de consulta da Talkdesk estão a funcionar."""
+    return await td.estado()
 
 
 @app.get("/api/knowledge")

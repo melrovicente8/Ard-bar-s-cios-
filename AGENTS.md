@@ -110,9 +110,14 @@ encaminhamentos POPR/PIFE, contactos). Cada bloco começado por `## ` é uma ent
   o número completo fica na chamada e revela-se no botão do olho.
 - Ambos entram na ficha como `Nº de contacto` (mascarado) e `ID chamada (Talkdesk)`, incluindo
   no texto copiado.
-- A ligação à API da Talkdesk (OAuth client credentials, Recordings/Contacts) ainda não está
-  feita: sem credenciais no dashboard, os campos são preenchidos à mão no cartão
-  «Identificação da chamada».
+- A ligação à Talkdesk começou pela autenticação: `callcenter/backend/talkdesk.py` pede um token
+  com client credentials (OAuth client restrito à conta, criado no Builder) e `GET
+  /api/talkdesk/estado` diz se as credenciais funcionam. As credenciais chegam pelo dashboard
+  (`TALKDESK_CLIENT_ID`, `TALKDESK_CLIENT_SECRET`); `TALKDESK_API_BASE` tem por omissão o
+  gateway europeu `https://api.talkdeskapp.eu` (as outras regiões têm outros gateways).
+- A Talkdesk não tem um endpoint simples de «chamada em curso»: os dados de chamadas vêm do
+  Reporting/Explore API (assíncrono) e o Live API só dá métricas. Por isso os campos continuam
+  a poder ser preenchidos à mão no cartão «Identificação da chamada».
 
 ## Dados do cliente (Nexus)
 
