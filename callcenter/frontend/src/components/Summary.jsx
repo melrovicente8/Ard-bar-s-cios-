@@ -14,9 +14,9 @@ const answerStyle = {
 };
 
 // Campos da ficha de contacto, na ordem usada na app de registo de atendimento.
+// O nome do interlocutor e a relação com o TT aparecem em destaque, acima da ficha.
 const FIELDS = [
   { key: "id", label: "ID", text: true },
-  { key: "nome_relacionamento", label: "Nome e relacionamento", text: true },
   { key: "validacao_dados", label: "Validação dados/Legitimidade" },
   { key: "bd_actualizada", label: "BD" },
   { key: "custos", label: "Custos" },
@@ -68,13 +68,19 @@ export default function Summary({ summary, call }) {
   if (!summary) return null;
 
   const ficha = summary.ficha || {};
+  // O interlocutor pode não ser o titular do contrato (TT): nome e relação sempre em destaque.
+  const nome = ficha.nome_interlocutor || ficha.nome_relacionamento || "";
+  const relacao = ficha.relacao_tt || "";
   const rows = FIELDS.map((field) => ({
     ...field,
     value: field.key === "id" ? call?.id || ficha.id || "" : ficha[field.key] || "",
   }));
 
   const plain = ficha.id
-    ? rows.map((row) => `${row.label}: ${row.value}`).join("\n")
+    ? [
+        `Cliente/interlocutor: ${nome || "—"}${relacao ? ` (${relacao})` : ""}`,
+        ...rows.map((row) => `${row.label}: ${row.value}`),
+      ].join("\n")
     : [
         summary.resumo,
         summary.pontos_chave?.length ? `\nPontos-chave:\n- ${summary.pontos_chave.join("\n- ")}` : "",
@@ -119,6 +125,25 @@ export default function Summary({ summary, call }) {
           {copied ? "Copiado" : "Copiar ficha"}
         </button>
       </div>
+
+      {ficha.id && (
+        <div className="mb-2 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 py-2">
+          <p className="text-[10px] uppercase tracking-wide text-sky-300/80">
+            Cliente / interlocutor
+          </p>
+          <p
+            className={`text-[15px] font-semibold leading-tight ${
+              nome ? "text-slate-50" : "text-slate-500"
+            }`}
+          >
+            {nome || "Não identificado"}
+          </p>
+          <p className="text-[11px] text-sky-200 mt-0.5">
+            <span className="text-sky-300/70">Relação com o TT:</span>{" "}
+            {relacao || "não referida"}
+          </p>
+        </div>
+      )}
 
       {ficha.id ? (
         <dl className="divide-y divide-slate-800/80 rounded-xl border border-slate-800 bg-slate-950/50">

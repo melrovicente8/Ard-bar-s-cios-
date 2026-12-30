@@ -67,7 +67,7 @@ FICHA_SIM_NAO = (
     "reagendamento_17h",
     "satisfacao",
 )
-FICHA_TEXTO = ("nome_relacionamento", "contacto", "motivo")
+FICHA_TEXTO = ("nome_interlocutor", "relacao_tt", "contacto", "motivo")
 
 
 # ---------- Helpers ----------
@@ -208,6 +208,9 @@ def normalize_ficha(raw: Optional[dict], call_id: str) -> dict:
     for field in FICHA_TEXTO:
         value = raw.get(field)
         ficha[field] = value.strip() if isinstance(value, str) else ""
+    # Fichas antigas juntavam nome e relacionamento num só campo.
+    if not ficha["nome_interlocutor"] and isinstance(raw.get("nome_relacionamento"), str):
+        ficha["nome_interlocutor"] = raw["nome_relacionamento"].strip()
     return ficha
 
 
@@ -329,7 +332,8 @@ em português de Portugal. A ficha serve para registar o atendimento na aplicaç
 
 Analisa a transcrição e devolve APENAS JSON válido, sem markdown, com esta forma:
 {{"ficha": {{
-   "nome_relacionamento": "nome do cliente e relacionamento (ex.: 'Maria Silva — titular'), ou '' se não for dito",
+   "nome_interlocutor": "nome da pessoa com quem o agente falou (o interlocutor), ou '' se não for dito",
+   "relacao_tt": "relação do interlocutor com o titular do contrato (TT), ex.: 'Titular do contrato (TT)', 'Cônjuge do TT', 'Filho/a do TT', 'Representante do TT', ou '' se não for dito",
    "validacao_dados": "Sim|Não|Não aplicável",
    "bd_actualizada": "Sim|Não|Não aplicável",
    "custos": "Sim|Não|Não aplicável",
@@ -353,6 +357,12 @@ Significado dos campos:
 
 Regras: responde "Sim" ou "Não" apenas quando a transcrição o mostrar; se a chamada não
 tratar desse assunto responde "Não aplicável". Não inventes informação que não esteja na transcrição.
+
+Quem fala com o agente é o interlocutor e pode NÃO ser o titular do contrato (TT). Identifica
+sempre o nome do interlocutor tal como é dito (primeiro e último nome) e a relação dele com o
+TT. Se for o próprio titular, escreve em relacao_tt "Titular do contrato (TT)". Se a relação
+não for dita na chamada, deixa relacao_tt como ''. Não confundas o titular do contrato com o
+interlocutor nem inventes nomes ou parentescos.
 
 TRANSCRIÇÃO:
 {transcript_text(turns, limit=400)}"""

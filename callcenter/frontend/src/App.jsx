@@ -200,6 +200,9 @@ export default function App() {
   const shownTurns = inCall ? turns : viewing?.transcript || turns;
   const shownSummary = inCall ? null : viewing ? viewing.summary : summary;
   const shownCall = viewing && !inCall ? viewing : call;
+  const shownFicha = shownSummary?.ficha;
+  const interlocutorName =
+    shownFicha?.nome_interlocutor || shownFicha?.nome_relacionamento || shownCall?.customer_name;
 
   const headerStatus = useMemo(() => {
     if (inCall) return { label: "Em chamada", tone: "text-emerald-400", dot: "bg-emerald-400" };
@@ -288,7 +291,7 @@ export default function App() {
             onAddTurn={addTurn}
             disabled={!inCall}
             agentName={shownCall?.agent_name}
-            customerName={shownCall?.customer_name}
+            customerName={interlocutorName}
           />
         </div>
 
