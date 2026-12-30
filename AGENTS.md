@@ -40,6 +40,9 @@ por isso não há CORS nem URL absoluta no browser.
 | `GEMINI_MODEL` | compose | Modelo de texto (sugestões + resumo). |
 | `GEMINI_TRANSCRIBE_MODEL` | compose | Modelo de transcrição de áudio. |
 | `GEMINI_FALLBACK_MODELS` | compose | Lista usada quando o modelo principal devolve 503/429. |
+| `TRANSCRIBE_ENGINE` | compose | `auto` (omissão) = Gemini e, se ele falhar, modelo local; `local` = sempre local; `gemini` = nunca usa o local. |
+| `WHISPER_MODEL` | compose/Dockerfile | Tamanho do modelo local: `tiny`, `base`, `small` (omissão), `medium`. Fica descarregado na imagem. |
+| `WHISPER_THREADS` | compose | Threads de CPU para o modelo local. |
 | `MONGO_URL`, `DB_NAME` | compose | Infra local, gerada aqui — não são segredos. |
 
 Notas sobre a API Gemini (aprendidas em execução):
@@ -62,7 +65,21 @@ ficheiro ter cabeçalho próprio.
 Canais: `agente` = `getUserMedia`; `cliente` = `getDisplayMedia` (é preciso escolher um
 separador e ligar «partilhar áudio do separador»).
 
-## Bibliografia de atendimento
+### Quando o Gemini não transcreve
+
+O Gemini pode recusar por quota (429) ou estar em baixo. Nesse caso a transcrição passa a ser
+feita na própria API com `faster-whisper` (`callcenter/backend/transcriber.py`), sem nuvem:
+
+- O modelo (`WHISPER_MODEL`, por omissão `small`, int8 na CPU) vem descarregado na imagem
+  (`HF_HOME=/opt/whisper`) e é carregado em segundo plano no arranque da API.
+- Um 429/503 do Gemini põe-no de fora durante `GEMINI_COOLDOWN` segundos (600 por omissão),
+  para os excertos seguintes não esperarem pelos erros dele; depois volta a ser tentado.
+- `/api/transcribe` devolve `engine: "gemini" | "local"` e `/api/health` mostra
+  `transcribe` e `transcribe_local`.
+- Sugestões, ficha e resumo continuam a depender do Gemini: sem quota, só a transcrição
+  funciona. As legendas em tempo real do Windows não servem — o browser não lê esse texto.
+
+
 
 `callcenter/backend/knowledge/atendimento.md` é a base de conhecimento (procedimentos, valores,
 encaminhamentos POPR/PIFE, contactos). Cada bloco começado por `## ` é uma entrada pesquisável.

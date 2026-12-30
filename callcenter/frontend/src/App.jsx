@@ -35,6 +35,7 @@ export default function App() {
   const [toast, setToast] = useState(null);
   const [seconds, setSeconds] = useState(0);
   const [aiReady, setAiReady] = useState(true);
+  const [localReady, setLocalReady] = useState(false);
   const [pendingIdent, setPendingIdent] = useState({ numero_contacto: "", talkdesk_call_id: "" });
   const [savingIdent, setSavingIdent] = useState(false);
   const [pendingCliente, setPendingCliente] = useState({
@@ -73,7 +74,10 @@ export default function App() {
     refreshHistory();
     api
       .health()
-      .then((data) => setAiReady(Boolean(data.ai)))
+      .then((data) => {
+        setAiReady(Boolean(data.ai));
+        setLocalReady(Boolean(data.transcribe_local));
+      })
       .catch(() => setAiReady(false));
   }, [refreshHistory]);
 
@@ -435,8 +439,9 @@ export default function App() {
       {!aiReady && (
         <div className="relative max-w-7xl mx-auto px-4 pt-3">
           <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-200">
-            A chave da IA (GEMINI_API_KEY) não está configurada — a transcrição, as sugestões
-            e o resumo não vão funcionar.
+            A chave da IA (GEMINI_API_KEY) não está configurada — as sugestões e o resumo não
+            vão funcionar
+            {localReady ? "; a transcrição continua a ser feita no computador." : "."}
           </p>
         </div>
       )}

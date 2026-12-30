@@ -11,12 +11,14 @@ import os
 import re
 import subprocess
 import tempfile
+import time
 import uuid
 from datetime import datetime, timezone
 from typing import List, Literal, Optional
 
 import httpx
 import talkdesk as td
+import transcriber as whisper
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -44,6 +46,14 @@ GEMINI_FALLBACK_MODELS = [
     ).split(",")
     if m.strip()
 ]
+# Transcrição: "auto" usa o Gemini e passa ao modelo local quando ele falha;
+# "local" transcreve sempre na máquina (sem nuvem); "gemini" nunca usa o local.
+TRANSCRIBE_ENGINE = os.environ.get("TRANSCRIBE_ENGINE", "auto").strip().lower()
+# Quando o Gemini recusa por quota (429/503), fica de fora durante este tempo
+# para os excertos seguintes não esperarem pelos erros dele.
+GEMINI_COOLDOWN = int(os.environ.get("GEMINI_COOLDOWN", "600"))
+_gemini_baixa_ate = 0.0
+
 # Modelos que rejeitam `thinkingConfig` (devolvem 400) — não lhe passamos esse campo.
 NO_THINKING_MODELS = {"gemini-3.5-flash-lite", "gemini-3.5-transcribe", "gemini-flash-lite-latest"}
 
@@ -188,6 +198,60 @@ def to_wav(raw: bytes, suffix: str) -> bytes:
                 pass
 
 
+def gemini_em_baixa() -> bool:
+    return time.monotonic() < _gemini_baixa_ate
+
+
+def marcar_gemini_em_baixa() -> None:
+    global _gemini_baixa_ate
+    _gemini_baixa_ate = time.monotonic() + GEMINI_COOLDOWN
+
+
+def limpar_transcricao(texto: str) -> str:
+    texto = (texto or "").strip().strip('"')
+    texto = re.sub(r"^\s*(transcrição|texto)\s*:\s*", "", texto, flags=re.IGNORECASE)
+    return "" if texto in {"", "-"} else texto.strip()
+
+
+async def transcrever_excerto(wav: bytes) -> tuple:
+    """Transcreve com o Gemini e recorre ao modelo local quando ele não responde."""
+    usar_local = TRANSCRIBE_ENGINE == "local" or (
+        TRANSCRIBE_ENGINE != "gemini" and gemini_em_baixa()
+    )
+    if not usar_local:
+        prompt = (
+            "Transcreve este excerto de uma chamada telefónica em português de Portugal, "
+            "literalmente e sem comentários. Devolve só o texto falado. "
+            "Se não houver fala inteligível, devolve string vazia."
+        )
+        try:
+            texto = await gemini(
+                prompt,
+                audio_b64=base64.b64encode(wav).decode(),
+                mime="audio/wav",
+                model=GEMINI_TRANSCRIBE_MODEL,
+            )
+            return limpar_transcricao(texto), "gemini"
+        except HTTPException as exc:
+            if exc.status_code not in (502, 503):
+                raise
+            log.warning("Gemini não transcreveu (%s): %s", exc.status_code, exc.detail)
+            if TRANSCRIBE_ENGINE == "gemini":
+                raise
+            if exc.status_code == 503:
+                # Quota esgotada ou chave em falta: não vale a pena insistir já.
+                marcar_gemini_em_baixa()
+    if not whisper.disponivel():
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "A transcrição está indisponível: o Gemini não respondeu e o modelo "
+                "local (faster-whisper) não está instalado."
+            ),
+        )
+    return limpar_transcricao(await whisper.transcrever(wav)), "local"
+
+
 # ---------- Models ----------
 class TurnIn(BaseModel):
     speaker: Speaker
@@ -318,6 +382,13 @@ async def learned_examples(query: str, limit: int = 4) -> str:
 
 
 # ---------- Routes ----------
+@app.on_event("startup")
+async def preparar_transcricao_local():
+    """Deixa o modelo local pronto antes de a chamada precisar dele."""
+    if TRANSCRIBE_ENGINE != "gemini":
+        whisper.preparar()
+
+
 @app.get("/api/health")
 async def health():
     return {
@@ -325,6 +396,8 @@ async def health():
         "ai": bool(GEMINI_API_KEY),
         "model": GEMINI_MODEL,
         "transcribe_model": GEMINI_TRANSCRIBE_MODEL,
+        "transcribe": TRANSCRIBE_ENGINE,
+        "transcribe_local": whisper.disponivel(),
         "talkdesk": td.configurado(),
     }
 
@@ -666,26 +739,14 @@ async def transcribe(
             break
 
     wav = to_wav(raw, suffix)
-    b64 = base64.b64encode(wav).decode()
-
-    prompt = (
-        "Transcreve este excerto de uma chamada telefónica em português de Portugal, "
-        "literalmente e sem comentários. Devolve só o texto falado. "
-        "Se não houver fala inteligível, devolve string vazia."
-    )
-    text = (
-        await gemini(
-            prompt, audio_b64=b64, mime="audio/wav", model=GEMINI_TRANSCRIBE_MODEL
-        )
-    ).strip().strip('"')
-    text = re.sub(r"^\s*(transcrição|texto)\s*:\s*", "", text, flags=re.IGNORECASE).strip()
-    if text in {"", "-"}:
-        return {"ok": True, "skipped": True, "text": ""}
+    text, engine = await transcrever_excerto(wav)
+    if not text:
+        return {"ok": True, "skipped": True, "text": "", "engine": engine}
 
     if call_id:
         turn = {"speaker": speaker, "text": text, "at": now_iso()}
         await db.calls.update_one({"id": call_id}, {"$push": {"transcript": turn}})
         if speaker == "agente":
             await remember_answer(text)
-        return {"ok": True, "text": text, "turn": turn}
-    return {"ok": True, "text": text}
+        return {"ok": True, "text": text, "turn": turn, "engine": engine}
+    return {"ok": True, "text": text, "engine": engine}

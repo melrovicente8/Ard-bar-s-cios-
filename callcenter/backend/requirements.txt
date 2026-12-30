@@ -5,3 +5,5 @@ pymongo==4.5.0
 httpx==0.28.1
 python-multipart==0.0.9
 pydantic==2.6.4
+faster-whisper==1.1.1
+requests==2.32.3

@@ -27,6 +27,10 @@ services:
       - GEMINI_MODEL=gemini-3.5-flash-lite
       - GEMINI_FALLBACK_MODELS=gemini-3.5-flash,gemini-3.6-flash
       - GEMINI_TRANSCRIBE_MODEL=gemini-3.5-transcribe
+      # Transcrição: "auto" = Gemini e, se ele falhar, modelo local; "local" = sempre local.
+      - TRANSCRIBE_ENGINE=auto
+      - WHISPER_MODEL=small
+      - WHISPER_THREADS=4
       - BASE44_PREVIEW_MODE
     # Segredos do dashboard chegam aqui e têm precedência sobre defaults.
     env_file:
