@@ -97,6 +97,20 @@ encaminhamentos POPR/PIFE, contactos). Cada bloco começado por `## ` é uma ent
   iframe da pré-visualização a bloqueia, `execCommand`). A cópia não é verificável no browser
   automático — o documento não tem foco e a API responde `NotAllowedError`.
 
+## Número de entrada e ID da chamada (Talkdesk)
+
+- `numero_contacto` e `talkdesk_call_id` são campos da chamada: entram em `POST /api/calls`
+  ou depois por `PATCH /api/calls/{id}/identificacao`. Esse PATCH é o ponto de entrada para a
+  Talkdesk preencher os dados sozinha (webhook/integração).
+- O número é guardado só com dígitos (`clean_number`) e mostrado mascarado: primeiros 3 e
+  últimos 2 dígitos (`callcenter/frontend/src/lib/numero.js`). A máscara é só de apresentação —
+  o número completo fica na chamada e revela-se no botão do olho.
+- Ambos entram na ficha como `Nº de contacto` (mascarado) e `ID chamada (Talkdesk)`, incluindo
+  no texto copiado.
+- A ligação à API da Talkdesk (OAuth client credentials, Recordings/Contacts) ainda não está
+  feita: sem credenciais no dashboard, os campos são preenchidos à mão no cartão
+  «Identificação da chamada».
+
 ## Como verificar
 
 - API: `curl localhost:8000/api/health` → `{"ok":true,"ai":true,...}`

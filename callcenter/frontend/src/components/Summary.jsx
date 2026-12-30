@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Check, ClipboardCopy, FileText } from "lucide-react";
+import { Check, ClipboardCopy, Eye, EyeOff, FileText } from "lucide-react";
 import { fichaText, fichaRows } from "../lib/ficha";
 import { copyText } from "../lib/clipboard";
 
@@ -53,6 +53,7 @@ function FichaValue({ field, value }) {
 
 export default function Summary({ summary, call }) {
   const [copied, setCopied] = useState(false);
+  const [showNumber, setShowNumber] = useState(false);
   if (!summary) return null;
 
   const ficha = summary.ficha || {};
@@ -130,7 +131,24 @@ export default function Summary({ summary, call }) {
             <div key={row.key} className="flex items-start justify-between gap-3 px-3 py-1.5">
               <dt className="text-[11px] text-slate-400 shrink-0 pt-0.5">{row.label}</dt>
               <dd className="text-right min-w-0">
-                <FichaValue field={row} value={row.value} />
+                {row.key === "numero_contacto" && call?.numero_contacto ? (
+                  <span className="inline-flex items-center gap-1">
+                    <span className="font-mono text-[12px] text-slate-200">
+                      {showNumber ? call.numero_contacto : row.value}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowNumber((value) => !value)}
+                      title={showNumber ? "Esconder o número" : "Ver o número completo"}
+                      aria-label={showNumber ? "Esconder o número" : "Ver o número completo"}
+                      className="rounded p-0.5 text-slate-500 hover:text-slate-200"
+                    >
+                      {showNumber ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                    </button>
+                  </span>
+                ) : (
+                  <FichaValue field={row} value={row.value} />
+                )}
               </dd>
             </div>
           ))}

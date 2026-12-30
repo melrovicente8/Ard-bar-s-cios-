@@ -6,6 +6,7 @@ import { copyText } from "./lib/clipboard";
 import { beep } from "./lib/beep";
 import { useCallAudio } from "./hooks/useCallAudio";
 import AudioSources from "./components/AudioSources";
+import CallIdentity from "./components/CallIdentity";
 import Transcript from "./components/Transcript";
 import Suggestions from "./components/Suggestions";
 import Summary from "./components/Summary";
@@ -33,6 +34,8 @@ export default function App() {
   const [toast, setToast] = useState(null);
   const [seconds, setSeconds] = useState(0);
   const [aiReady, setAiReady] = useState(true);
+  const [pendingIdent, setPendingIdent] = useState({ numero_contacto: "", talkdesk_call_id: "" });
+  const [savingIdent, setSavingIdent] = useState(false);
 
   const callIdRef = useRef(null);
   const lastSuggestAt = useRef(0);
@@ -149,7 +152,7 @@ export default function App() {
     setStarting(true);
     try {
       await beep(); // bip antes de a chamada começar
-      const created = await api.startCall({});
+      const created = await api.startCall({ ...pendingIdent });
       callIdRef.current = created.id;
       setCall(created);
       setTurns([]);
@@ -167,7 +170,7 @@ export default function App() {
     } finally {
       setStarting(false);
     }
-  }, [notify, refreshHistory, startChannel, starting]);
+  }, [notify, pendingIdent, refreshHistory, startChannel, starting]);
 
   // Auscultador ligado à escuta: ao ouvir voz na chamada, arranca sozinho
   // (bip + microfone + transcrição) sem ninguém carregar em nada.
@@ -239,6 +242,42 @@ export default function App() {
   const shownFicha = shownSummary?.ficha;
   const interlocutorName =
     shownFicha?.nome_interlocutor || shownFicha?.nome_relacionamento || shownCall?.customer_name;
+
+  // Número de entrada e ID da chamada na Talkdesk: ficam na chamada e na ficha.
+  const identSaved = shownCall
+    ? {
+        numero_contacto: shownCall.numero_contacto || "",
+        talkdesk_call_id: shownCall.talkdesk_call_id || "",
+      }
+    : pendingIdent;
+
+  const saveIdent = useCallback(
+    async (payload) => {
+      const targetId = inCall ? callIdRef.current : shownCall?.id;
+      if (!targetId) {
+        // Ainda não há chamada: fica guardado para a próxima.
+        setPendingIdent(payload);
+        return;
+      }
+      setSavingIdent(true);
+      try {
+        const data = await api.setIdentificacao(targetId, payload);
+        const clean = {
+          numero_contacto: data.numero_contacto || "",
+          talkdesk_call_id: data.talkdesk_call_id || "",
+        };
+        setPendingIdent(clean);
+        if (inCall) setCall((prev) => (prev ? { ...prev, ...clean } : prev));
+        else setViewing((prev) => (prev ? { ...prev, ...clean } : prev));
+        refreshHistory();
+      } catch (err) {
+        notify(err.message);
+      } finally {
+        setSavingIdent(false);
+      }
+    },
+    [inCall, notify, refreshHistory, shownCall?.id],
+  );
 
   const headerStatus = useMemo(() => {
     if (inCall) return { label: "Em chamada", tone: "text-emerald-400", dot: "bg-emerald-400" };
@@ -333,6 +372,7 @@ export default function App() {
 
       <main className="relative max-w-7xl mx-auto px-3 py-3 grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_330px]">
         <div className="space-y-3">
+          <CallIdentity saved={identSaved} onSave={saveIdent} busy={savingIdent} />
           <AudioSources
             active={active}
             level={level}

@@ -82,6 +82,15 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def clean_number(value: Optional[str]) -> str:
+    """Guarda o número só com dígitos, mantendo o + quando é internacional."""
+    value = (value or "").strip()
+    if not value:
+        return ""
+    digits = re.sub(r"\D", "", value)
+    return f"+{digits}" if value.startswith("+") else digits
+
+
 def clean_json(text: str) -> dict:
     """A IA às vezes devolve o JSON dentro de ```json ... ```."""
     text = (text or "").strip()
@@ -179,6 +188,15 @@ class TurnIn(BaseModel):
 class CallIn(BaseModel):
     agent_name: Optional[str] = None
     customer_name: Optional[str] = None
+    numero_contacto: Optional[str] = None
+    talkdesk_call_id: Optional[str] = None
+
+
+class IdentificacaoIn(BaseModel):
+    """Dados que identificam a chamada na Talkdesk (número de entrada e ID)."""
+
+    numero_contacto: Optional[str] = None
+    talkdesk_call_id: Optional[str] = None
 
 
 class CallOut(BaseModel):
@@ -188,6 +206,8 @@ class CallOut(BaseModel):
     ended_at: Optional[str] = None
     agent_name: Optional[str] = None
     customer_name: Optional[str] = None
+    numero_contacto: Optional[str] = ""
+    talkdesk_call_id: Optional[str] = ""
     transcript: List[dict] = []
     summary: Optional[dict] = None
 
@@ -302,11 +322,36 @@ async def create_call(payload: CallIn):
         "ended_at": None,
         "agent_name": payload.agent_name or "Agente",
         "customer_name": payload.customer_name or "Cliente",
+        "numero_contacto": clean_number(payload.numero_contacto),
+        "talkdesk_call_id": (payload.talkdesk_call_id or "").strip(),
         "transcript": [],
         "summary": None,
     }
     await db.calls.insert_one(dict(call))
     return call
+
+
+@app.patch("/api/calls/{call_id}/identificacao")
+async def set_identificacao(call_id: str, payload: IdentificacaoIn):
+    """Guarda o número de entrada e o ID da chamada na Talkdesk.
+
+    É também o ponto de entrada para a Talkdesk (webhook/integração) preencher
+    automaticamente estes dados quando a conta estiver ligada.
+    """
+    await get_call(call_id)
+    update = {}
+    if payload.numero_contacto is not None:
+        update["numero_contacto"] = clean_number(payload.numero_contacto)
+    if payload.talkdesk_call_id is not None:
+        update["talkdesk_call_id"] = payload.talkdesk_call_id.strip()
+    if update:
+        await db.calls.update_one({"id": call_id}, {"$set": update})
+    call = await get_call(call_id)
+    return {
+        "ok": True,
+        "numero_contacto": call.get("numero_contacto", ""),
+        "talkdesk_call_id": call.get("talkdesk_call_id", ""),
+    }
 
 
 @app.delete("/api/calls/{call_id}")
