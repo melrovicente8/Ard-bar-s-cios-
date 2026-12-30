@@ -76,6 +76,27 @@ encaminhamentos POPR/PIFE, contactos). Cada bloco começado por `## ` é uma ent
 - Para acrescentar conteúdo, basta juntar um novo bloco `## Título` ao ficheiro — o backend
   recarrega com o `--reload`.
 
+## Aprendizagem com as respostas do agente
+
+- Cada fala do agente (`speaker: "agente"`, escrita ou transcrita) com 12+ caracteres é
+  guardada na coleção `learnings` (texto, `usos`, `last_at`). Nada é apagado sozinho.
+- `/api/calls/{id}/suggest` junta as respostas anteriores mais próximas do que está a ser
+  dito (`learned_examples`) como exemplo de estilo, para as sugestões soarem ao agente.
+- A escolha é por palavras: frases muito diferentes do costume podem não ser usadas.
+- `learnings` guarda texto real de clientes/agentes — limpar com
+  `db.learnings.deleteMany({})` (mongosh no serviço `mongo`) se for preciso recomeçar.
+
+## Ficha rápida (preenchida durante a chamada)
+
+- `POST /api/calls/{id}/ficha` preenche a ficha e guarda-a em `draft` com `turn_count`.
+- O ecrã pede-a 4 s depois de cada fala nova; o botão «Copiar ficha» no cabeçalho copia a
+  ficha já preenchida sem terminar a chamada.
+- `POST /api/calls/{id}/end` reutiliza o `draft` quando o número de falas não mudou, por isso
+  terminar é imediato (~0,02 s em vez de ~1,5 s).
+- Copiar passa por `callcenter/frontend/src/lib/clipboard.js` (Clipboard API e, quando o
+  iframe da pré-visualização a bloqueia, `execCommand`). A cópia não é verificável no browser
+  automático — o documento não tem foco e a API responde `NotAllowedError`.
+
 ## Como verificar
 
 - API: `curl localhost:8000/api/health` → `{"ok":true,"ai":true,...}`

@@ -29,7 +29,8 @@ def _load() -> list:
 SECTIONS = _load()
 
 
-def _tokens(text: str) -> set:
+def tokens(text: str) -> set:
+    """Palavras significativas do texto (para comparações)."""
     return {w for w in _WORD.findall((text or "").lower()) if len(w) > 2}
 
 
@@ -38,12 +39,12 @@ def titles() -> list:
 
 
 def search(query: str, limit: int = 3) -> list:
-    words = _tokens(query)
+    words = tokens(query)
     if not words or not SECTIONS:
         return []
     scored = []
     for section in SECTIONS:
-        score = len(words & _tokens(f"{section['titulo']} {section['texto']}"))
+        score = len(words & tokens(f"{section['titulo']} {section['texto']}"))
         if score:
             scored.append((score, section))
     scored.sort(key=lambda item: -item[0])

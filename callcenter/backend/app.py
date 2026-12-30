@@ -21,7 +21,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel
 
-from knowledge import context as kb_context, search as kb_search, titles as kb_titles
+from knowledge import (
+    context as kb_context,
+    search as kb_search,
+    titles as kb_titles,
+    tokens as kb_tokens,
+)
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("callcenter")
@@ -224,6 +229,40 @@ def transcript_text(turns: List[dict], limit: int = 40) -> str:
     return "\n".join(lines) or "(sem falas registadas)"
 
 
+# ---------- Aprendizagem com as respostas do agente ----------
+async def remember_answer(text: str) -> None:
+    """Guarda as respostas dadas pelo agente para as sugestões seguirem o estilo dele."""
+    text = (text or "").strip()
+    if len(text) < 12:
+        return
+    await db.learnings.update_one(
+        {"text": text},
+        {
+            "$set": {"last_at": now_iso()},
+            "$inc": {"usos": 1},
+            "$setOnInsert": {"text": text, "at": now_iso()},
+        },
+        upsert=True,
+    )
+
+
+async def learned_examples(query: str, limit: int = 4) -> str:
+    """Respostas anteriores do agente mais próximas do que está a ser dito agora."""
+    rows = [
+        row
+        async for row in db.learnings.find({}, {"_id": 0}).sort("last_at", -1).limit(80)
+    ]
+    if not rows:
+        return ""
+    words = kb_tokens(query)
+    scored = sorted(
+        rows,
+        key=lambda row: (-len(words & kb_tokens(row.get("text", ""))), row.get("usos", 0)),
+    )
+    picked = [row["text"][:220] for row in scored[:limit] if row.get("text")]
+    return "\n".join(f"- {text}" for text in picked)
+
+
 # ---------- Routes ----------
 @app.get("/api/health")
 async def health():
@@ -286,6 +325,8 @@ async def add_turn(call_id: str, payload: TurnIn):
         raise HTTPException(status_code=422, detail="Fala vazia.")
     turn = {"speaker": payload.speaker, "text": text, "at": now_iso()}
     await db.calls.update_one({"id": call_id}, {"$push": {"transcript": turn}})
+    if payload.speaker == "agente":
+        await remember_answer(text)
     return {"ok": True, "turn": turn, "total": len(call.get("transcript", [])) + 1}
 
 
@@ -297,6 +338,7 @@ async def suggest(call_id: str):
         raise HTTPException(status_code=422, detail="Ainda não há falas para analisar.")
 
     referencia = kb_context(transcript_text(turns, limit=10))
+    estilo = await learned_examples(transcript_text(turns, limit=6))
     prompt = f"""És um copiloto de atendimento telefónico (call center) em português de Portugal.
 Estás a ouvir uma chamada em direto. Ajuda o agente AGORA.
 
@@ -305,6 +347,9 @@ TRANSCRIÇÃO (mais recente no fim):
 
 BIBLIOGRAFIA DE ATENDIMENTO (usa só o que se aplicar; não inventes valores nem procedimentos):
 {referencia or "(sem referência aplicável)"}
+
+RESPOSTAS QUE ESTE AGENTE JÁ DEU (aprende com elas: segue o mesmo estilo, tom e fórmulas):
+{estilo or "(ainda sem respostas registadas)"}
 
 Devolve APENAS JSON válido, sem markdown, com esta forma:
 {{"sugestoes": [{{"texto": "frase pronta a dizer pelo agente", "porque": "motivo em 6 palavras"}}],
@@ -316,7 +361,8 @@ Regras: 3 sugestões, cada uma com no máximo 30 palavras, naturais e educadas,
 adequadas ao que o cliente acabou de dizer. Se o cliente pediu algo concreto,
 uma sugestão deve confirmar o pedido. Usa os valores e procedimentos da bibliografia
 quando se aplicarem (ex.: compensação de 20 €, selagem 17,04 € + IVA, corte/religação
-29,94–146,10 € + IVA). Não inventes dados (preços, prazos, nomes)."""
+29,94–146,10 € + IVA). As sugestões devem soar como o próprio agente: usa as respostas
+anteriores dele como modelo de estilo. Não inventes dados (preços, prazos, nomes)."""
 
     raw = await gemini(prompt)
     try:
@@ -337,13 +383,8 @@ quando se aplicarem (ex.: compensação de 20 €, selagem 17,04 € + IVA, cort
     return result
 
 
-@app.post("/api/calls/{call_id}/end")
-async def end_call(call_id: str):
-    call = await get_call(call_id)
-    turns = call.get("transcript", [])
-    if not turns:
-        raise HTTPException(status_code=422, detail="Não há falas para resumir.")
-
+async def build_summary(turns: List[dict], call_id: str) -> dict:
+    """Preenche a ficha de contacto e o resumo a partir da transcrição."""
     referencia = kb_context(transcript_text(turns, limit=400))
     prompt = f"""És um assistente que preenche a ficha de contacto de uma chamada de call center,
 em português de Portugal. A ficha serve para registar o atendimento na aplicação de registo de contactos.
@@ -394,13 +435,44 @@ TRANSCRIÇÃO:
     except (ValueError, json.JSONDecodeError):
         data = {"resumo": raw.strip()[:1500]}
 
-    summary = {
+    return {
         "ficha": normalize_ficha(data.get("ficha"), call_id),
         "resumo": (data.get("resumo") or "").strip(),
         "sentimento": data.get("sentimento") or "neutro",
         "referencias": [s["titulo"] for s in kb_search(transcript_text(turns, limit=400))],
+        "gerado_em": now_iso(),
     }
-    summary["gerado_em"] = now_iso()
+
+
+@app.post("/api/calls/{call_id}/ficha")
+async def draft_ficha(call_id: str):
+    """Preenche a ficha durante a chamada, para no fim ser instantânea."""
+    call = await get_call(call_id)
+    turns = call.get("transcript", [])
+    if not turns:
+        raise HTTPException(status_code=422, detail="Ainda não há falas para preencher a ficha.")
+    summary = await build_summary(turns, call_id)
+    await db.calls.update_one(
+        {"id": call_id},
+        {"$set": {"draft": {"summary": summary, "turn_count": len(turns)}}},
+    )
+    return summary
+
+
+@app.post("/api/calls/{call_id}/end")
+async def end_call(call_id: str):
+    call = await get_call(call_id)
+    turns = call.get("transcript", [])
+    if not turns:
+        raise HTTPException(status_code=422, detail="Não há falas para resumir.")
+
+    draft = call.get("draft") or {}
+    # A ficha já foi preparada durante a chamada: terminar fica instantâneo.
+    if draft.get("summary") and draft.get("turn_count") == len(turns):
+        summary = draft["summary"]
+    else:
+        summary = await build_summary(turns, call_id)
+
     ended_at = now_iso()
     await db.calls.update_one(
         {"id": call_id},
@@ -447,5 +519,7 @@ async def transcribe(
     if call_id:
         turn = {"speaker": speaker, "text": text, "at": now_iso()}
         await db.calls.update_one({"id": call_id}, {"$push": {"transcript": turn}})
+        if speaker == "agente":
+            await remember_answer(text)
         return {"ok": True, "text": text, "turn": turn}
     return {"ok": True, "text": text}

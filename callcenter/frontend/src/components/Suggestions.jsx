@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { Check, Copy, Lightbulb, RefreshCw, Sparkles } from "lucide-react";
+import { copyText } from "../lib/clipboard";
 
 const sentimentStyle = {
   positivo: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
@@ -11,12 +12,9 @@ function SuggestionCard({ suggestion, index }) {
   const [copied, setCopied] = useState(false);
 
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(suggestion.texto);
+    if (await copyText(suggestion.texto)) {
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
-    } catch {
-      /* clipboard pode estar bloqueado */
     }
   };
 

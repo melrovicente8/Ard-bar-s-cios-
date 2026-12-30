@@ -1,5 +1,7 @@
 import React, { useState } from "react";
 import { Check, ClipboardCopy, FileText } from "lucide-react";
+import { fichaText, fichaRows } from "../lib/ficha";
+import { copyText } from "../lib/clipboard";
 
 const sentimentStyle = {
   positivo: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
@@ -12,20 +14,6 @@ const answerStyle = {
   "Não": "bg-red-500/15 text-red-300 border-red-500/30",
   "Não aplicável": "bg-slate-500/15 text-slate-400 border-slate-600/40",
 };
-
-// Campos da ficha de contacto, na ordem usada na app de registo de atendimento.
-// O nome do interlocutor e a relação com o TT aparecem em destaque, acima da ficha.
-const FIELDS = [
-  { key: "id", label: "ID", text: true },
-  { key: "validacao_dados", label: "Validação dados/Legitimidade" },
-  { key: "bd_actualizada", label: "BD" },
-  { key: "custos", label: "Custos" },
-  { key: "siga", label: "Siga" },
-  { key: "reagendamento_17h", label: "Pos. Reagendamento até 17h" },
-  { key: "satisfacao", label: "I.Satisfação" },
-  { key: "contacto", label: "Contacto", text: true },
-  { key: "motivo", label: "Motivo do contacto", text: true },
-];
 
 function List({ title, items, tone = "text-slate-300" }) {
   if (!items?.length) return null;
@@ -71,16 +59,10 @@ export default function Summary({ summary, call }) {
   // O interlocutor pode não ser o titular do contrato (TT): nome e relação sempre em destaque.
   const nome = ficha.nome_interlocutor || ficha.nome_relacionamento || "";
   const relacao = ficha.relacao_tt || "";
-  const rows = FIELDS.map((field) => ({
-    ...field,
-    value: field.key === "id" ? call?.id || ficha.id || "" : ficha[field.key] || "",
-  }));
+  const rows = fichaRows(summary, call);
 
   const plain = ficha.id
-    ? [
-        `Cliente/interlocutor: ${nome || "—"}${relacao ? ` (${relacao})` : ""}`,
-        ...rows.map((row) => `${row.label}: ${row.value}`),
-      ].join("\n")
+    ? fichaText(summary, call)
     : [
         summary.resumo,
         summary.pontos_chave?.length ? `\nPontos-chave:\n- ${summary.pontos_chave.join("\n- ")}` : "",
@@ -91,12 +73,9 @@ export default function Summary({ summary, call }) {
         .join("\n");
 
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(plain);
+    if (await copyText(plain)) {
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
-    } catch {
-      /* ignore */
     }
   };
 

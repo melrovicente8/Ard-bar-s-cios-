@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { PhoneCall, PhoneOff, Radio } from "lucide-react";
+import { Check, ClipboardCopy, PhoneCall, PhoneOff, Radio } from "lucide-react";
 import { api } from "./lib/api";
+import { fichaText } from "./lib/ficha";
+import { copyText } from "./lib/clipboard";
 import { beep } from "./lib/beep";
 import { useCallAudio } from "./hooks/useCallAudio";
 import AudioSources from "./components/AudioSources";
@@ -22,6 +24,8 @@ export default function App() {
   const [suggestions, setSuggestions] = useState(null);
   const [suggesting, setSuggesting] = useState(false);
   const [summary, setSummary] = useState(null);
+  const [draft, setDraft] = useState(null);
+  const [fichaCopied, setFichaCopied] = useState(false);
   const [ending, setEnding] = useState(false);
   const [starting, setStarting] = useState(false);
   const [history, setHistory] = useState([]);
@@ -33,6 +37,8 @@ export default function App() {
   const callIdRef = useRef(null);
   const lastSuggestAt = useRef(0);
   const suggestTimer = useRef(null);
+  const draftTurns = useRef(-1);
+  const draftTimer = useRef(null);
 
   const notify = useCallback((message, tone = "error") => {
     setToast({ message, tone, id: Date.now() });
@@ -112,6 +118,32 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [turns.length]);
 
+  // Vai preenchendo a ficha durante a chamada: no fim, «Terminar e resumir» é imediato.
+  useEffect(() => {
+    const id = callIdRef.current;
+    if (!id || call?.status !== "em_curso") return;
+    if (turns.length < 2 || turns.length === draftTurns.current) return;
+    clearTimeout(draftTimer.current);
+    draftTimer.current = setTimeout(async () => {
+      if (!callIdRef.current) return;
+      try {
+        setDraft(await api.draftFicha(callIdRef.current));
+        draftTurns.current = turns.length;
+      } catch {
+        /* se falhar, a ficha é feita no fim da chamada */
+      }
+    }, 4000);
+    return () => clearTimeout(draftTimer.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [turns.length, call?.status]);
+
+  const copyFicha = useCallback(async () => {
+    if (await copyText(fichaText(draft, call))) {
+      setFichaCopied(true);
+      setTimeout(() => setFichaCopied(false), 1500);
+    }
+  }, [draft, call]);
+
   const startCall = useCallback(async () => {
     if (starting) return;
     setStarting(true);
@@ -123,9 +155,11 @@ export default function App() {
       setTurns([]);
       setSuggestions(null);
       setSummary(null);
+      setDraft(null);
       setViewing(null);
       setSeconds(0);
       lastSuggestAt.current = 0;
+      draftTurns.current = -1;
       await startChannel("agente");
       refreshHistory();
     } catch (err) {
@@ -169,6 +203,7 @@ export default function App() {
     try {
       const data = await api.endCall(id);
       setSummary(data.summary);
+      setDraft(null);
       setCall((prev) => (prev ? { ...prev, status: "terminada", ended_at: data.ended_at } : prev));
       callIdRef.current = null;
       refreshHistory();
@@ -243,15 +278,35 @@ export default function App() {
             </div>
 
             {inCall ? (
-              <button
-                type="button"
-                onClick={endCall}
-                disabled={ending}
-                className="flex items-center gap-1.5 rounded-lg bg-red-500/90 hover:bg-red-500 px-3 py-1.5 text-[13px] font-medium text-white disabled:opacity-60"
-              >
-                <PhoneOff className="w-4 h-4" />
-                {ending ? "A resumir…" : "Terminar e resumir"}
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={copyFicha}
+                  disabled={!draft}
+                  title={
+                    draft
+                      ? "Copiar a ficha já preenchida"
+                      : "A ficha vai sendo preenchida durante a chamada"
+                  }
+                  className="flex items-center gap-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 text-[12px] text-slate-200 disabled:opacity-40"
+                >
+                  {fichaCopied ? (
+                    <Check className="w-3.5 h-3.5" />
+                  ) : (
+                    <ClipboardCopy className="w-3.5 h-3.5" />
+                  )}
+                  {fichaCopied ? "Copiada" : "Copiar ficha"}
+                </button>
+                <button
+                  type="button"
+                  onClick={endCall}
+                  disabled={ending}
+                  className="flex items-center gap-1.5 rounded-lg bg-red-500/90 hover:bg-red-500 px-3 py-1.5 text-[13px] font-medium text-white disabled:opacity-60"
+                >
+                  <PhoneOff className="w-4 h-4" />
+                  {ending ? "A resumir…" : "Terminar e resumir"}
+                </button>
+              </>
             ) : (
               <button
                 type="button"
