@@ -348,6 +348,12 @@ def normalize_ficha(raw: Optional[dict], call_id: str) -> dict:
     return ficha
 
 
+def limpar_lido(valor: str) -> str:
+    """Valores mascarados («123******») não são dados a guardar."""
+    valor = (valor or "").strip()
+    return "" if nexus_ocr.MASCARADO.search(valor) else valor
+
+
 def cliente_texto(call: dict) -> str:
     """Dados do cliente copiados do Nexus, numa linha (nome · PN · morada)."""
     pn = (call.get("cliente_pn") or "").strip()
@@ -527,6 +533,7 @@ Devolve APENAS JSON válido, sem markdown, com esta forma:
   "morada": "morada completa numa só linha, ou ''"}}
 
 Regras: copia os valores tal como aparecem no texto, sem inventar nem completar.
+O PN começa por «PT» (ex.: PT0002000…); o NIF aparece mascarado com asteriscos e não é o PN.
 Se um dado não estiver no texto, devolve string vazia nesse campo."""
     raw = await gemini(prompt)
     try:
@@ -534,9 +541,10 @@ Se um dado não estiver no texto, devolve string vazia nesse campo."""
     except (ValueError, json.JSONDecodeError):
         raise HTTPException(status_code=502, detail="Não consegui ler os dados do cliente.")
     return {
-        "cliente_nome": (data.get("nome") or "").strip(),
-        "cliente_pn": (data.get("pn") or "").strip(),
-        "cliente_morada": (data.get("morada") or "").strip(),
+        "cliente_nome": limpar_lido(data.get("nome")),
+        # Um NIF mascarado ou outro valor qualquer não pode entrar como PN.
+        "cliente_pn": nexus_ocr.pn_valido(str(data.get("pn") or "")),
+        "cliente_morada": limpar_lido(data.get("morada")),
     }
 
 
@@ -568,9 +576,11 @@ Devolve APENAS JSON válido, sem markdown, com esta forma:
 
 Regras: copia os valores tal como aparecem, sem inventar nem completar. Não uses o nome do
 agente. O número é o de quem liga (o contacto da chamada na Talkdesk), não um telefone da
-E-Redes nem um NIF. O ID da chamada é o código que a Talkdesk atribui a esta chamada (por
-vezes junto ao rótulo «Call ID», «ID da chamada» ou «Interaction ID»), não o número do
-telefone nem o ID do agente. Se um dado não estiver no texto, devolve string vazia."""
+E-Redes nem um NIF. O PN está visível no Nexus e começa por «PT» (ex.: PT0002000…); o NIF
+aparece mascarado com asteriscos e não é o PN. O ID da chamada é o código que a Talkdesk
+atribui a esta chamada (por vezes junto ao rótulo «Call ID», «ID da chamada» ou «Interaction
+ID»), não o número do telefone nem o ID do agente. Se um dado não estiver no texto, devolve
+string vazia."""
 
     raw = await gemini(prompt)
     try:
@@ -583,9 +593,10 @@ telefone nem o ID do agente. Se um dado não estiver no texto, devolve string va
         numero = numero[3:]
     id_chamada = re.sub(r"[^0-9A-Za-z\-]", "", str(data.get("id_chamada") or ""))
     return {
-        "cliente_nome": (data.get("nome") or "").strip(),
-        "cliente_pn": (data.get("pn") or "").strip(),
-        "cliente_morada": (data.get("morada") or "").strip(),
+        "cliente_nome": limpar_lido(data.get("nome")),
+        # Um NIF mascarado ou outro valor qualquer não pode entrar como PN.
+        "cliente_pn": nexus_ocr.pn_valido(str(data.get("pn") or "")),
+        "cliente_morada": limpar_lido(data.get("morada")),
         "numero_contacto": numero if len(numero) >= 9 else "",
         "talkdesk_call_id": id_chamada if len(id_chamada) >= 6 else "",
     }
@@ -804,12 +815,30 @@ async def draft_ficha(call_id: str):
     return summary
 
 
-def summary_sem_ia(turns: List[dict], call_id: str, motivo: str) -> dict:
-    """Resumo de recurso: a chamada tem de fechar mesmo sem transcrição ou sem IA."""
+def summary_sem_ia(turns: List[dict], call_id: str, motivo: str, call: Optional[dict] = None) -> dict:
+    """Resumo de recurso: a chamada tem de fechar mesmo sem transcrição ou sem IA.
+
+    A ficha sai na mesma preenchida com o que a chamada já tem: o número de entrada
+    e o motivo dito pelo cliente, para não ficar uma ficha vazia no fim.
+    """
     texto = " ".join(turn.get("text", "") for turn in turns).strip()
     resumo = motivo if not texto else f"{motivo} Falas registadas: {texto[:600]}"
+    ficha = normalize_ficha(None, call_id)
+    call = call or {}
+    if call.get("numero_contacto"):
+        ficha["contacto"] = call["numero_contacto"]
+    cliente = next(
+        (
+            (turn.get("text") or "").strip()
+            for turn in turns
+            if turn.get("speaker") == "cliente" and (turn.get("text") or "").strip()
+        ),
+        "",
+    )
+    if cliente:
+        ficha["motivo"] = cliente[:160]
     return {
-        "ficha": normalize_ficha(None, call_id),
+        "ficha": ficha,
         "resumo": resumo,
         "sentimento": "neutro",
         "referencias": [],
@@ -831,9 +860,13 @@ async def end_call(call_id: str):
             summary = await build_summary(turns, call_id, cliente_texto(call))
         except HTTPException as err:
             # A IA pode estar em baixo ou sem quota: a chamada fecha na mesma.
-            summary = summary_sem_ia(turns, call_id, f"Resumo automático indisponível ({err.detail}).")
+            summary = summary_sem_ia(
+                turns, call_id, f"Resumo automático indisponível ({err.detail}).", call
+            )
     else:
-        summary = summary_sem_ia([], call_id, "Chamada terminada sem transcrição registada.")
+        summary = summary_sem_ia(
+            [], call_id, "Chamada terminada sem transcrição registada.", call
+        )
 
     ended_at = now_iso()
     await db.calls.update_one(

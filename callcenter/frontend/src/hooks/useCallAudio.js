@@ -275,9 +275,17 @@ export function useCallAudio({ callIdRef, onTurn, onError, onChannelEnd, onCallG
         arrancar.current[kind] = false;
         queria.current[kind] = false;
         cancelarReligar(kind);
-        onError?.(
-          err?.message || "Sem acesso ao áudio. Verifica as permissões do navegador.",
-        );
+        // Cancelar o seletor não é um erro a repetir em cada clique: o aviso do
+        // auscultador já diz para clicar em qualquer sítio.
+        const recusou = err?.name === "NotAllowedError" || err?.name === "AbortError";
+        if (!(kind === "cliente" && recusou)) {
+          onError?.(
+            err?.message || "Sem acesso ao áudio. Verifica as permissões do navegador.",
+          );
+        }
+        // Já esteve ligado: o auscultador volta a ser pedido no clique seguinte,
+        // mesmo que este pedido tenha sido cancelado ou recusado.
+        if (kind === "cliente" && lerIntencao()) armarReligar("cliente");
         return;
       }
       arrancar.current[kind] = false;
@@ -300,7 +308,10 @@ export function useCallAudio({ callIdRef, onTurn, onError, onChannelEnd, onCallG
       startMeter(kind, stream);
       runSegment(kind);
 
-      stream.getAudioTracks()[0]?.addEventListener("ended", () => {
+      // A captura pode acabar pela pista de áudio ou pela de vídeo (fechar o
+      // separador partilhado): em qualquer dos casos o auscultador volta a ser
+      // pedido no clique seguinte, sem ter de procurar o botão.
+      const perdeu = () => {
         if (!loops.current[kind]?.active) return; // paragem pedida por nós
         const eraAuscultador = kind === "cliente" && queria.current[kind];
         stopChannel(kind);
@@ -313,7 +324,11 @@ export function useCallAudio({ callIdRef, onTurn, onError, onChannelEnd, onCallG
           return;
         }
         onError?.("O auscultador desligou-se. Liga outra vez e escolhe o separador com áudio.");
-      });
+      };
+      stream.getAudioTracks()[0]?.addEventListener("ended", perdeu);
+      if (kind === "cliente") {
+        capture.getVideoTracks()[0]?.addEventListener("ended", perdeu);
+      }
     },
     [armarReligar, cancelarReligar, onChannelEnd, onError, runSegment, startMeter, stopChannel],
   );

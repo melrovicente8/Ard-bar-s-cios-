@@ -77,9 +77,11 @@ pedido no clique seguinte, sem ser preciso procurar o botão (`useCallAudio`).
 O navegador não deixa manter a captura à força — o Chrome fecha-a quando o agente carrega em
 «Parar partilha» ou fecha o separador. Por isso a app guarda em `localStorage` (`cc_auscultador`)
 que o auscultador deve estar ligado: depois de uma queda ou de uma recarga da página fica um
-pedido em fila e o primeiro clique (ou tecla) em qualquer sítio volta a pedir a partilha. A
-captura pede `surfaceSwitching` (trocar de separador sem a terminar), exclui o separador da
-própria app e usa um `CaptureController` com `no-focus-change`. Partilhar o **ecrã inteiro** ou a
+pedido em fila e o primeiro clique (ou tecla) em qualquer sítio volta a pedir a partilha. Se o
+seletor for cancelado ou a partilha falhar, o pedido volta a ficar em fila para o clique
+seguinte; o fim da pista de vídeo também conta como queda. A captura pede `surfaceSwitching`
+(trocar de separador sem a terminar), exclui o separador da própria app e usa um
+`CaptureController` com `no-focus-change`. Partilhar o **ecrã inteiro** ou a
 janela é mais estável do que um separador: sobrevive à troca de separadores.
 
 Um **separador** partilhado só dá o áudio desse separador — com o separador do Nexus partilhado a
@@ -141,6 +143,9 @@ encaminhamentos POPR/PIFE, contactos). Cada bloco começado por `## ` é uma ent
   ficha já preenchida sem terminar a chamada.
 - `POST /api/calls/{id}/end` reutiliza o `draft` quando o número de falas não mudou, por isso
   terminar é imediato (~0,02 s em vez de ~1,5 s).
+- A ficha sai sempre no fim, mesmo sem transcrição ou sem IA: o `summary_sem_ia` leva o número
+  de entrada, o ID da Talkdesk e o motivo dito pelo cliente, e o cartão mostra ainda o titular,
+  o PN e a morada lidos do Nexus.
 - Todo o pedido ao Gemini tem um prazo (`IA_PRAZO`, 20 s): se o modelo não responder, a IA é
   dada como indisponível e a chamada fecha na mesma com o resumo de recurso — «Terminar e
   resumir» nunca fica pendurado. Sem chave ou sem quota, o resumo diz o motivo.
@@ -214,9 +219,12 @@ encaminhamentos POPR/PIFE, contactos). Cada bloco começado por `## ` é uma ent
   um pedido pendente não deixar o cartão «a ler» para sempre.
 - O tesseract corre em `asyncio.to_thread`: enquanto lê a imagem a API continua a responder
   (transcrição e `/api/health`) — sem isso o healthcheck do compose falhava com 5 s de espera.
-- Limite conhecido do ecrã real: o PN está numa tabela pequena do Nexus e o OCR não o distingue
-  (fica vazio), e o número da Talkdesk só é lido se a janela da chamada estiver visível — com
-  «A Talkdesk já está aberta noutro separador» no ecrã não há número para ler.
+- No Nexus o **PN está visível** e é o **NIF que aparece mascarado** (com asteriscos). O OCR lê o
+  PN pelo prefixo `PT…` (aceita `P T`, minúsculas e pontos) e, se o prefixo se perder, pelo campo
+  «PN»/«CPE»/«Ponto de entrega» (mesmo sem `PT`, com 14–24 dígitos). Um valor mascarado nunca é
+  guardado como PN — a validação é feita em `pn_valido` também para a resposta da IA.
+- O número da Talkdesk só é lido se a janela da chamada estiver visível — com «A Talkdesk já está
+  aberta noutro separador» no ecrã não há número para ler.
 - Esses dados entram no prompt das sugestões e da ficha/resumo. O nome do cliente é o do
   titular do contrato: não é usado como nome do interlocutor sem a chamada o confirmar.
 

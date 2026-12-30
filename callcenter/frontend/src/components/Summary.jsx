@@ -140,6 +140,23 @@ export default function Summary({ summary, call, contingencia, onContingencia })
             <span className="text-sky-300/70">Relação com o TT:</span>{" "}
             {relacao || "não referida"}
           </p>
+          {/* Dados lidos do Nexus: completam a ficha com o titular, o PN e a morada. */}
+          {(call?.cliente_nome || call?.cliente_pn || call?.cliente_morada) && (
+            <div className="mt-1.5 space-y-0.5 text-[11px] text-sky-200/90">
+              {call?.cliente_nome && (
+                <p>
+                  <span className="text-sky-300/70">Titular:</span> {call.cliente_nome}
+                </p>
+              )}
+              {call?.cliente_pn && (
+                <p>
+                  <span className="text-sky-300/70">PN:</span>{" "}
+                  <span className="font-mono">{call.cliente_pn}</span>
+                </p>
+              )}
+              {call?.cliente_morada && <p className="truncate">{call.cliente_morada}</p>}
+            </div>
+          )}
         </div>
       )}
 

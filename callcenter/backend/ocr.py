@@ -25,9 +25,18 @@ LABEL_MORADA = re.compile(
 )
 # Pedaços do próprio rótulo e siglas ("TT", "PN") não são dados.
 PEDACO_DO_ROTULO = re.compile(r"^(do|da|de)\b", re.I)
-# O OCR troca dígitos por letras parecidas, por isso aceitam-se letras e depois
-# só se guardam os dígitos (ver `_pn`).
-PN = re.compile(r"\bPT[0-9A-Za-z| \t]{10,40}")
+# O PN está visível no Nexus; o NIF é que aparece mascarado. O OCR troca dígitos
+# por letras parecidas e às vezes separa o «PT», por isso aceitam-se letras,
+# espaços e pontos e depois só se guardam os dígitos (ver `_pn`).
+PN = re.compile(r"\bP\s*[.·]?\s*[T7]\s*[.·]?\s*[0-9A-Za-z|.\s]{10,40}", re.I)
+# Campo «PN» / «CPE» / «Ponto de entrega» no Nexus: o valor pode vir sem o «PT».
+LABEL_PN = re.compile(
+    r"^(pn|cpe|ponto de entrega|c[oó]digo do ponto de entrega|ponto de liga[cç][aã]o)"
+    r"\s*[:\-–]?\s*(.*)$",
+    re.I,
+)
+# Valores mascarados («123******», «••••») nunca são dados a guardar.
+MASCARADO = re.compile(r"[*•]{2,}|\bx{3,}\b", re.I)
 CODIGO_POSTAL = re.compile(r"\b\d{4}-\d{3}\b")
 LABEL_NIF = re.compile(r"\b(nif|nipc|contribuinte)\b", re.I)
 # Rótulos com que a Talkdesk (e o Nexus) identificam o telefone de quem liga.
@@ -137,11 +146,48 @@ TROCAS_PN = str.maketrans("OoQDIlLi|SsZzB", "00001111155228")
 
 def _pn(valor: str) -> str:
     """Deixa o PN como PT + dígitos, corrigindo as trocas habituais do OCR."""
-    bruto = re.sub(r"\s+", "", valor or "")
-    if not bruto.lower().startswith("pt"):
+    bruto = re.sub(r"[\s.·|]+", "", valor or "")
+    if not re.match(r"^[Pp][T7t]", bruto):
         return ""
     digitos = re.sub(r"\D", "", bruto[2:].translate(TROCAS_PN))
     return f"PT{digitos}" if len(digitos) >= 10 else ""
+
+
+def pn_valido(valor: str) -> str:
+    """PN normalizado (PT + dígitos) ou '' se o valor não for um PN.
+
+    O NIF do Nexus aparece mascarado (com asteriscos) e não pode passar por PN.
+    """
+    valor = (valor or "").strip()
+    if not valor or MASCARADO.search(valor):
+        return ""
+    achado = PN.search(valor)
+    if achado:
+        return _pn(achado.group(0))
+    return ""
+
+
+def _pn_rotulado(linhas) -> str:
+    """PN lido do campo «PN»/«CPE» do Nexus, mesmo que venha sem o prefixo PT."""
+    for i, linha in enumerate(linhas):
+        achado = LABEL_PN.match(linha)
+        if not achado:
+            continue
+        valores = [achado.group(2) or ""]
+        if i + 1 < len(linhas) and not OUTROS_LABELS.match(linhas[i + 1]):
+            valores.append(linhas[i + 1])
+        for valor in valores:
+            valor = valor.strip(" :.-")
+            if not valor or MASCARADO.search(valor):
+                continue
+            pn = pn_valido(valor)
+            if pn:
+                return pn
+            # O campo mostra o código sem «PT» (só dígitos): o rótulo garante o resto.
+            digitos = re.sub(r"\D", "", valor.translate(TROCAS_PN))
+            if 14 <= len(digitos) <= 24 and len(valor) <= 30:
+                return f"PT{digitos}"
+    return ""
 
 
 def _util(valor: str) -> bool:
@@ -151,6 +197,8 @@ def _util(valor: str) -> bool:
     if PEDACO_DO_ROTULO.match(valor):
         return False
     if len(valor) <= 3 and valor.isupper():  # «TT», «PN», «NIF»
+        return False
+    if MASCARADO.search(valor):  # NIF mascarado não é nome nem morada
         return False
     return True
 
@@ -178,7 +226,13 @@ def _numero(linhas) -> str:
     pontos = {}
     for i, linha in enumerate(linhas):
         # O PN, os códigos postais e o NIF têm dígitos parecidos: não contam.
-        if PN.search(linha) or CODIGO_POSTAL.search(linha) or LABEL_NIF.search(linha):
+        # O NIF aparece mascarado (asteriscos) e também não é telefone.
+        if (
+            PN.search(linha)
+            or CODIGO_POSTAL.search(linha)
+            or LABEL_NIF.search(linha)
+            or MASCARADO.search(linha)
+        ):
             continue
         # O número de quem liga aparece junto ao rótulo «Contacto», «Telefone»,
         # «Caller» ou «From» (na mesma linha ou na de cima).
@@ -230,6 +284,10 @@ def campos(texto: str) -> dict:
             pn = _pn(achado.group(0))
             if pn:
                 break
+    # O PN está visível no Nexus, mas o OCR pode perder o «PT»: o campo «PN»/«CPE»
+    # identifica-o na mesma.
+    if not pn:
+        pn = _pn_rotulado(linhas)
     morada = _valor_depois_de(linhas, LABEL_MORADA)
     # A morada pode continuar na linha do código postal.
     if morada and not CODIGO_POSTAL.search(morada):
