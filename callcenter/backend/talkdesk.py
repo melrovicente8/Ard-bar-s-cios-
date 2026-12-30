@@ -11,6 +11,7 @@ from typing import Optional
 
 import httpx
 
+ACCOUNT = os.environ.get("TALKDESK_ACCOUNT", "").strip()
 API_BASE = os.environ.get("TALKDESK_API_BASE", "https://api.talkdeskapp.eu").rstrip("/")
 CLIENT_ID = os.environ.get("TALKDESK_CLIENT_ID", "").strip()
 CLIENT_SECRET = os.environ.get("TALKDESK_CLIENT_SECRET", "").strip()
@@ -19,7 +20,7 @@ _token = {"value": "", "expires": 0.0}
 
 
 def configurado() -> bool:
-    return bool(CLIENT_ID and CLIENT_SECRET)
+    return bool(ACCOUNT and CLIENT_ID and CLIENT_SECRET)
 
 
 async def token() -> str:
@@ -28,12 +29,14 @@ async def token() -> str:
         return _token["value"]
     async with httpx.AsyncClient(timeout=20) as client:
         res = await client.post(
-            f"{API_BASE}/oauth/token",
+            f"https://{ACCOUNT}.talkdeskid.com/oauth/token",
             data={"grant_type": "client_credentials"},
             auth=(CLIENT_ID, CLIENT_SECRET),
         )
+    if res.status_code == 401:
+        raise RuntimeError("A Talkdesk recusou o client ID/secret (401).")
     if res.status_code != 200:
-        raise RuntimeError(f"A Talkdesk recusou as credenciais ({res.status_code}).")
+        raise RuntimeError(f"A Talkdesk respondeu {res.status_code} ao pedir o token.")
     data = res.json()
     _token["value"] = data.get("access_token", "")
     _token["expires"] = time.time() + float(data.get("expires_in", 3600))
@@ -62,7 +65,8 @@ async def get(path: str, params: Optional[dict] = None) -> dict:
 async def estado() -> dict:
     """Diz se as credenciais estão configuradas e se a Talkdesk as aceita."""
     if not configurado():
-        return {"configurado": False, "ok": False, "erro": "Faltam as credenciais da Talkdesk."}
+        falta = "o nome da conta" if not ACCOUNT else "o client ID/secret"
+        return {"configurado": False, "ok": False, "erro": f"Falta {falta} da Talkdesk."}
     try:
         await token()
         return {"configurado": True, "ok": True, "erro": ""}
