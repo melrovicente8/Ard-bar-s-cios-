@@ -1,0 +1,15 @@
+# Site Netlify `ard-bar` — app ARD Bar (gestão de bar).
+# É uma app separada do Call Center Copilot (`callcenter/`), que não é servida por este deploy.
+
+[build]
+  base = "frontend"
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "20"
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
