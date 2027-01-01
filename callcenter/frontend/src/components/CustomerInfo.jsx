@@ -174,7 +174,10 @@ export default function CustomerInfo({
   const lerEcra = async () => {
     const capture = getCapture?.("cliente");
     if (!capture?.getVideoTracks?.().length) {
-      notify?.("Liga o auscultador e escolhe o separador do Nexus para a app o poder ler.", "error");
+      notify?.(
+        "Liga o auscultador e partilha o ecrã (Nexus, EDP Contact, bloco de notas e Talkdesk) para a app o poder ler.",
+        "error"
+      );
       return;
     }
     setAColar(true);
@@ -216,7 +219,7 @@ export default function CustomerInfo({
     <div className="mt-2 pt-2 border-t border-slate-800/80">
       <div className="flex items-center gap-2 mb-2">
         <Building2 className="w-3.5 h-3.5 text-slate-400" />
-        <h2 className="text-[12px] font-semibold text-slate-200">Cliente (Nexus)</h2>
+        <h2 className="text-[12px] font-semibold text-slate-200">Cliente (Nexus / EDP)</h2>
         <span className="text-[10px] text-slate-500">
           {estado === "a-ler" ? "a ler o separador…" : estado === "lido" ? "lido do separador" : ""}
         </span>
@@ -225,7 +228,7 @@ export default function CustomerInfo({
             type="button"
             onClick={lerEcra}
             disabled={aColar || busy}
-            title="Lê a imagem do separador partilhado e preenche o nome, o PN e a morada"
+            title="Lê a imagem do separador partilhado (Nexus ou EDP Contact, bloco de notas e Talkdesk) e preenche o nome, o PN, a morada e o número"
             className="flex items-center gap-1 rounded-lg bg-slate-800 px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-700 disabled:opacity-40"
           >
             <ScanLine className="w-3 h-3" />

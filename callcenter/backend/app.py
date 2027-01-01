@@ -562,8 +562,10 @@ _ocr_a_ler = False
 async def extrair_ecra(texto: str) -> dict:
     """Separa nome, PN, morada e número do texto lido do ecrã partilhado."""
     prompt = f"""És um assistente que lê o texto reconhecido de uma fotografia do ecrã de um
-agente de call center da E-Redes. No ecrã estão, tipicamente, a aplicação interna Nexus
-(dados do cliente) e a aplicação Talkdesk (a chamada).
+agente de call center da E-Redes. No ecrã estão, tipicamente, a aplicação interna Nexus ou
+EDP Contact (dados do cliente, em campos com fundo amarelo sobre branco e, por vezes, no
+bloco «P15-» com fundo cinzento/azul claro), o bloco de notas do agente (onde ele escreve
+o nome do cliente, sem rótulo) e a aplicação Talkdesk (a chamada, com o número de quem liga).
 
 TEXTO LIDO DO ECRÃ:
 \"\"\"
@@ -585,8 +587,9 @@ E-Redes nem um NIF. O PN está visível no Nexus e começa por «PT» (ex.: PT00
 «Número P. N.» é o mesmo PN. O NIF aparece mascarado com asteriscos e não é o PN. O ID da
 chamada é o código que a Talkdesk
 atribui a esta chamada (por vezes junto ao rótulo «Call ID», «ID da chamada» ou «Interaction
-ID»), não o número do telefone nem o ID do agente. Se um dado não estiver no texto, devolve
-string vazia."""
+ID»), não o número do telefone nem o ID do agente. O nome do cliente pode estar escrito à mão
+no bloco de notas, sem rótulo nenhum: aceita-o como nome se for claramente um nome de pessoa.
+Se um dado não estiver no texto, devolve string vazia."""
 
     raw = await gemini(prompt)
     try:

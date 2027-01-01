@@ -72,6 +72,45 @@ SO_ID = re.compile(
 )
 
 
+# O agente costuma escrever o nome do cliente no bloco de notas, sem rótulo. Um
+# nome é uma linha de 2 a 5 palavras começadas por maiúscula; os menus do ecrã
+# também têm palavras assim, por isso as palavras do sistema ficam de fora.
+PALAVRAS_DO_ECRA = {
+    "nexus", "edp", "eredes", "e", "redes", "talkdesk", "cliente", "clientes",
+    "nome", "morada", "endereco", "endereço", "contrato", "titular", "contacto",
+    "contactos", "telefone", "numero", "número", "dados", "conta", "detalhe",
+    "detalhes", "area", "área", "resumo", "historico", "histórico", "chamada",
+    "chamadas", "agente", "utilizador", "sessao", "sessão", "sair", "inicio",
+    "início", "pagina", "página", "pesquisar", "guardar", "cancelar", "fechar",
+    "sim", "nao", "não", "novo", "nova", "notas", "bloco", "p15", "cpe", "pn",
+    "nif", "nipc", "portugal", "ponto", "entrega", "consumo", "ligacao", "ligação",
+    "perfil", "menu", "leitura", "leituras", "fatura", "faturas", "pagamento",
+    "pagamentos", "documento", "documentos", "gestao", "gestão", "opcoes",
+    "opções", "ajuda", "suporte", "pesquisa", "resultado", "resultados", "ficha",
+    "registo", "home", "geral", "principal", "contratante", "instalacao",
+    "instalação", "fornecimento", "bem", "vindo", "bem-vindo", "ola", "olá",
+    "bom", "dia", "tarde", "noite",
+}
+NOME_ESCRITO = re.compile(r"^[A-ZÀ-Ú][\wÀ-ú'’-]*(?:\s+[A-ZÀ-Ú][\wÀ-ú'’-]*){1,4}$")
+
+
+def _nome_sem_rotulo(linhas) -> str:
+    """Nome escrito à mão (bloco de notas), sem rótulo «Nome» à frente."""
+    for linha in linhas:
+        valor = linha.strip(" -•*")
+        if not (5 <= len(valor) <= 60) or not NOME_ESCRITO.match(valor):
+            continue
+        if any(caractere.isdigit() for caractere in valor):
+            continue
+        palavras = [palavra.strip("'-").lower() for palavra in valor.split()]
+        if any(palavra in PALAVRAS_DO_ECRA for palavra in palavras):
+            continue
+        if any(padrao.match(valor) for padrao in (LABEL_NOME, LABEL_MORADA, LABEL_PN)):
+            continue
+        return valor
+    return ""
+
+
 def _nif_valido(numero: str) -> bool:
     """NIF português (9 dígitos com dígito de controlo) não é número de telefone."""
     if len(numero) != 9 or numero[0] not in "1235689":
@@ -96,6 +135,90 @@ MAX_LARGURA = 2200
 TEMPO_OCR = 30
 
 
+# O Nexus/EDP Contact marca os dados do cliente com fundo amarelo (sobre branco) e,
+# noutra vista, o bloco «P15-» tem fundo cinzento/azul claro. Ler cada um desses
+# blocos à parte dá muito melhor texto do que ler o ecrã inteiro, onde há várias
+# janelas: um campo amarelo isolado tem poucas linhas e o tesseract acerta mais.
+LARGURA_CORES = 480  # largura usada só para procurar as cores (rápido e chega)
+AREA_BLOCO = 300  # px² de um bloco marcado, na imagem de deteção
+MAX_BLOCOS = 6
+
+
+def _marcado(r: int, g: int, b: int) -> bool:
+    """Píxel de um bloco de dados: amarelo do Nexus ou cinzento/azul claro do «P15-»."""
+    # Amarelo do Nexus/EDP Contact: o branco da página não tem diferença entre R e B.
+    amarelo = r >= 170 and g >= 160 and b <= 215 and r - b >= 40 and g - b >= 30
+    azul = b >= 160 and b - r >= 8 and r >= 130
+    return amarelo or azul
+
+
+def _blocos(origem: str) -> list:
+    """Zonas marcadas a cor, como frações da imagem para o `crop` do ffmpeg."""
+    try:
+        resultado = subprocess.run(
+            [
+                "ffmpeg", "-v", "error", "-i", origem,
+                "-vf", f"scale={LARGURA_CORES}:-1", "-f", "rawvideo",
+                "-pix_fmt", "rgb24", "-",
+            ],
+            capture_output=True,
+            timeout=20,
+        )
+        cru = resultado.stdout
+    except (subprocess.SubprocessError, OSError):
+        return []
+    largura = LARGURA_CORES
+    if not cru or len(cru) < largura * 3 * 10:
+        return []
+    altura = len(cru) // (largura * 3)
+
+    # Faixas horizontais: uma linha com poucos píxeis marcados não é um bloco.
+    faixas = []
+    atual = None
+    for y in range(altura):
+        base = y * largura * 3
+        colunas = [
+            x for x in range(largura) if _marcado(cru[base + x * 3], cru[base + x * 3 + 1], cru[base + x * 3 + 2])
+        ]
+        if len(colunas) < 6:
+            continue
+        if atual and y - atual[1] <= 2:
+            atual[1] = y
+            atual[2] = min(atual[2], colunas[0])
+            atual[3] = max(atual[3], colunas[-1])
+            atual[4] += len(colunas)
+        else:
+            if atual:
+                faixas.append(atual)
+            atual = [y, y, colunas[0], colunas[-1], len(colunas)]
+    if atual:
+        faixas.append(atual)
+
+    validas = [
+        faixa
+        for faixa in faixas
+        if faixa[1] - faixa[0] >= 6 and faixa[3] - faixa[2] >= 30 and faixa[4] >= AREA_BLOCO
+    ]
+    validas.sort(key=lambda faixa: -faixa[4])
+    validas = sorted(validas[:MAX_BLOCOS], key=lambda faixa: faixa[0])
+
+    blocos = []
+    for y0, y1, x0, x1, _ in validas:
+        margem_x = max(4, (x1 - x0) // 12)
+        margem_y = max(2, (y1 - y0) // 3)
+        esquerda = max(0, x0 - margem_x)
+        topo = max(0, y0 - margem_y)
+        blocos.append(
+            (
+                esquerda / largura,
+                topo / altura,
+                (min(largura, x1 + margem_x + 1) - esquerda) / largura,
+                (min(altura, y1 + margem_y + 1) - topo) / altura,
+            )
+        )
+    return blocos
+
+
 def _reduzir(origem: str) -> str:
     """Cópia reduzida e a cinzento da imagem, para o OCR ser rápido."""
     destino = f"{origem}.ocr.png"
@@ -115,24 +238,66 @@ def _reduzir(origem: str) -> str:
     return origem
 
 
+def _ocr(caminho: str, psm: int = 3) -> str:
+    """Texto de um ficheiro de imagem. `--oem 1` usa só o motor LSTM (mais rápido)."""
+    result = subprocess.run(
+        ["tesseract", caminho, "stdout", "-l", "por", "--psm", str(psm), "--oem", "1"],
+        capture_output=True,
+        timeout=TEMPO_OCR,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(result.stderr.decode(errors="ignore")[:200])
+    return result.stdout.decode(errors="ignore")
+
+
+def _ler_bloco(origem: str, bloco) -> str:
+    """Lê um bloco marcado a cor, ampliado: um campo do Nexus/EDP Contact de perto."""
+    esquerda, topo, largura, altura = bloco
+    destino = f"{origem}.bloco.png"
+    filtro = (
+        f"crop=iw*{largura:.4f}:ih*{altura:.4f}:iw*{esquerda:.4f}:ih*{topo:.4f},"
+        f"scale='min(1600,iw*3)':-1,format=gray"
+    )
+    try:
+        subprocess.run(
+            ["ffmpeg", "-y", "-v", "error", "-i", origem, "-vf", filtro, destino],
+            capture_output=True,
+            timeout=20,
+        )
+        if not os.path.getsize(destino):
+            return ""
+        # `--psm 6` (bloco único) é o certo para um campo isolado.
+        return _ocr(destino, 6)
+    except (subprocess.SubprocessError, OSError):
+        return ""
+    finally:
+        try:
+            os.remove(destino)
+        except OSError:
+            pass
+
+
 def ler(imagem: bytes) -> str:
-    """Devolve o texto reconhecido na imagem (português + inglês)."""
+    """Devolve o texto reconhecido na imagem (português + inglês).
+
+    O ecrã inteiro é lido como sempre e, à frente, cada bloco marcado a cor
+    (amarelo do Nexus/EDP Contact, cinzento/azul do «P15-») é lido de perto, para
+    o nome, o PN e a morada saírem certos mesmo com outras janelas à vista.
+    """
     src = tempfile.NamedTemporaryFile(suffix=".png", delete=False)
     src.write(imagem)
     src.close()
     caminho = _reduzir(src.name)
     try:
+        textos = []
+        for bloco in _blocos(src.name):
+            texto = _ler_bloco(src.name, bloco)
+            if texto.strip():
+                textos.append(texto)
         # `--psm 3` (automático) é o que se porta melhor com o ecrã inteiro
-        # partilhado, onde há várias janelas e blocos de texto. `--oem 1` usa só
-        # o motor LSTM, que é mais rápido do que treinar os dois.
-        result = subprocess.run(
-            ["tesseract", caminho, "stdout", "-l", "por", "--psm", "3", "--oem", "1"],
-            capture_output=True,
-            timeout=TEMPO_OCR,
-        )
-        if result.returncode != 0:
-            raise RuntimeError(result.stderr.decode(errors="ignore")[:200])
-        return result.stdout.decode(errors="ignore")
+        # partilhado, onde há várias janelas e blocos de texto.
+        textos.append(_ocr(caminho))
+        return "\n".join(textos)
     finally:
         for ficheiro in {src.name, caminho}:
             try:
@@ -297,8 +462,12 @@ def campos(texto: str) -> dict:
             if CODIGO_POSTAL.search(linha) and linha not in morada:
                 morada = f"{morada}, {linha}"
                 break
+    nome = _valor_depois_de(linhas, LABEL_NOME)
+    # Sem rótulo no ecrã, o nome está escrito à mão no bloco de notas do agente.
+    if not nome:
+        nome = _nome_sem_rotulo(linhas)
     return {
-        "cliente_nome": _valor_depois_de(linhas, LABEL_NOME),
+        "cliente_nome": nome,
         "cliente_pn": pn,
         "cliente_morada": morada,
         "numero_contacto": _numero(linhas),

@@ -202,6 +202,14 @@ encaminhamentos POPR/PIFE, contactos). Cada bloco começado por `## ` é uma ent
 - `ia=auto` (a leitura automática) usa primeiro as regras do OCR e só chama a IA quando falta
   algum campo, no máximo uma vez por minuto; `ia=1` (botão «Ler do ecrã») usa sempre a IA;
   `ia=0` fica só pelas regras.
+- O ecrã é lido por blocos marcados a cor: `ocr._blocos` procura as zonas com fundo
+  **amarelo** (campos do Nexus/EDP Contact) e com fundo **cinzento/azul claro** (bloco
+  «P15-») e cada uma é lida de perto (`--psm 6`, ampliada) antes do texto do ecrã inteiro.
+  Num ecrã com várias janelas é isto que faz o nome, o PN e a morada saírem certos.
+- O nome pode estar escrito à mão no bloco de notas, sem rótulo: uma linha de 2 a 5 palavras
+  começadas por maiúscula conta como nome quando não há rótulo «Nome»
+  (`_nome_sem_rotulo`; as palavras dos menus ficam de fora, em `PALAVRAS_DO_ECRA`).
+- O número de contacto e o ID da chamada vêm da Talkdesk, na mesma fotografia do ecrã.
 - «Ler do ecrã» tira uma fotografia ao que está partilhado e lê-a por OCR
   (`callcenter/backend/ocr.py`, tesseract `por` na imagem, `--psm 3` porque o ecrã inteiro tem
   várias janelas): procura os rótulos Nome/Morada, o padrão `PT…` do PN e o número de quem liga
