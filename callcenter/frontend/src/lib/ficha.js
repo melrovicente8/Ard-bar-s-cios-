@@ -44,8 +44,11 @@ export function fichaRows(summary, call, { contingencia = false } = {}) {
 export function fichaText(summary, call, options) {
   const ficha = summary?.ficha || {};
   if (!ficha.id) return "";
-  const nome = ficha.nome_interlocutor || ficha.nome_relacionamento || "";
-  const relacao = ficha.relacao_tt || "";
+  // Nunca fica «Não identificado»: se a chamada não der o nome, usa-se o titular do Nexus.
+  const nomeChamada = ficha.nome_interlocutor || ficha.nome_relacionamento || "";
+  const nome = nomeChamada || call?.cliente_nome || "";
+  const relacao =
+    ficha.relacao_tt || (!nomeChamada && nome ? "Titular do contrato (TT)" : "");
   return [
     `Nome e relacionamento: ${nome}${relacao ? ` - ${relacao}` : ""}`,
     ...fichaRows(summary, call, options).map((row) => `${row.label}: ${row.value}`),

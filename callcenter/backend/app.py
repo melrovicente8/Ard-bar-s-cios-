@@ -533,7 +533,8 @@ Devolve APENAS JSON válido, sem markdown, com esta forma:
   "morada": "morada completa numa só linha, ou ''"}}
 
 Regras: copia os valores tal como aparecem no texto, sem inventar nem completar.
-O PN começa por «PT» (ex.: PT0002000…); o NIF aparece mascarado com asteriscos e não é o PN.
+O PN começa por «PT» (ex.: PT0002000…); o campo «Número P. N.» é o mesmo PN. O NIF
+aparece mascarado com asteriscos e não é o PN.
 Se um dado não estiver no texto, devolve string vazia nesse campo."""
     raw = await gemini(prompt)
     try:
@@ -576,8 +577,9 @@ Devolve APENAS JSON válido, sem markdown, com esta forma:
 
 Regras: copia os valores tal como aparecem, sem inventar nem completar. Não uses o nome do
 agente. O número é o de quem liga (o contacto da chamada na Talkdesk), não um telefone da
-E-Redes nem um NIF. O PN está visível no Nexus e começa por «PT» (ex.: PT0002000…); o NIF
-aparece mascarado com asteriscos e não é o PN. O ID da chamada é o código que a Talkdesk
+E-Redes nem um NIF. O PN está visível no Nexus e começa por «PT» (ex.: PT0002000…); o campo
+«Número P. N.» é o mesmo PN. O NIF aparece mascarado com asteriscos e não é o PN. O ID da
+chamada é o código que a Talkdesk
 atribui a esta chamada (por vezes junto ao rótulo «Call ID», «ID da chamada» ou «Interaction
 ID»), não o número do telefone nem o ID do agente. Se um dado não estiver no texto, devolve
 string vazia."""
@@ -735,7 +737,9 @@ anteriores dele como modelo de estilo. Não inventes dados (preços, prazos, nom
     return result
 
 
-async def build_summary(turns: List[dict], call_id: str, cliente: str = "") -> dict:
+async def build_summary(
+    turns: List[dict], call_id: str, cliente: str = "", cliente_nome: str = ""
+) -> dict:
     """Preenche a ficha de contacto e o resumo a partir da transcrição."""
     referencia = kb_context(transcript_text(turns, limit=400))
     prompt = f"""És um assistente que preenche a ficha de contacto de uma chamada de call center,
@@ -791,8 +795,14 @@ TRANSCRIÇÃO:
     except (ValueError, json.JSONDecodeError):
         data = {"resumo": raw.strip()[:1500]}
 
+    ficha = normalize_ficha(data.get("ficha"), call_id)
+    # O nome nunca fica vazio: a chamada diz o nome ou usa-se o titular do Nexus.
+    if not ficha["nome_interlocutor"] and cliente_nome.strip():
+        ficha["nome_interlocutor"] = cliente_nome.strip()
+        ficha["relacao_tt"] = ficha["relacao_tt"] or "Titular do contrato (TT)"
+
     return {
-        "ficha": normalize_ficha(data.get("ficha"), call_id),
+        "ficha": ficha,
         "resumo": (data.get("resumo") or "").strip(),
         "sentimento": data.get("sentimento") or "neutro",
         "referencias": [s["titulo"] for s in kb_search(transcript_text(turns, limit=400))],
@@ -807,7 +817,9 @@ async def draft_ficha(call_id: str):
     turns = call.get("transcript", [])
     if not turns:
         raise HTTPException(status_code=422, detail="Ainda não há falas para preencher a ficha.")
-    summary = await build_summary(turns, call_id, cliente_texto(call))
+    summary = await build_summary(
+        turns, call_id, cliente_texto(call), call.get("cliente_nome") or ""
+    )
     await db.calls.update_one(
         {"id": call_id},
         {"$set": {"draft": {"summary": summary, "turn_count": len(turns)}}},
@@ -837,6 +849,10 @@ def summary_sem_ia(turns: List[dict], call_id: str, motivo: str, call: Optional[
     )
     if cliente:
         ficha["motivo"] = cliente[:160]
+    # O nome nunca fica vazio: a chamada diz o nome ou usa-se o titular do Nexus.
+    if not ficha["nome_interlocutor"] and (call.get("cliente_nome") or "").strip():
+        ficha["nome_interlocutor"] = call["cliente_nome"].strip()
+        ficha["relacao_tt"] = ficha["relacao_tt"] or "Titular do contrato (TT)"
     return {
         "ficha": ficha,
         "resumo": resumo,
@@ -857,7 +873,9 @@ async def end_call(call_id: str):
         summary = draft["summary"]
     elif turns:
         try:
-            summary = await build_summary(turns, call_id, cliente_texto(call))
+            summary = await build_summary(
+                turns, call_id, cliente_texto(call), call.get("cliente_nome") or ""
+            )
         except HTTPException as err:
             # A IA pode estar em baixo ou sem quota: a chamada fecha na mesma.
             summary = summary_sem_ia(

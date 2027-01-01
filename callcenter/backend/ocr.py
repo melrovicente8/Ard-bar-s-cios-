@@ -29,9 +29,11 @@ PEDACO_DO_ROTULO = re.compile(r"^(do|da|de)\b", re.I)
 # por letras parecidas e às vezes separa o «PT», por isso aceitam-se letras,
 # espaços e pontos e depois só se guardam os dígitos (ver `_pn`).
 PN = re.compile(r"\bP\s*[.·]?\s*[T7]\s*[.·]?\s*[0-9A-Za-z|.\s]{10,40}", re.I)
-# Campo «PN» / «CPE» / «Ponto de entrega» no Nexus: o valor pode vir sem o «PT».
+# Campo «PN» / «Número P. N.» / «CPE» no Nexus: o valor pode vir sem o «PT».
+# «Número P. N.» é o mesmo PN que deve preencher o campo «PN» do cliente.
 LABEL_PN = re.compile(
-    r"^(pn|cpe|ponto de entrega|c[oó]digo do ponto de entrega|ponto de liga[cç][aã]o)"
+    r"^(pn|p\.?\s*n\.?|n[uú]mero\s+(?:p\.?\s*n\.?|pn)|cpe|"
+    r"ponto de entrega|c[oó]digo do ponto de entrega|ponto de liga[cç][aã]o)"
     r"\s*[:\-–]?\s*(.*)$",
     re.I,
 )

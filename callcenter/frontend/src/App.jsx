@@ -407,7 +407,10 @@ export default function App() {
   const shownCall = viewing && !inCall ? viewing : call;
   const shownFicha = shownSummary?.ficha;
   const interlocutorName =
-    shownFicha?.nome_interlocutor || shownFicha?.nome_relacionamento || shownCall?.customer_name;
+    shownFicha?.nome_interlocutor ||
+    shownFicha?.nome_relacionamento ||
+    shownCall?.cliente_nome ||
+    shownCall?.customer_name;
 
   // Número de entrada e ID da chamada na Talkdesk: ficam na chamada e na ficha.
   const identSaved = shownCall

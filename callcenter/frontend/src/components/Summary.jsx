@@ -59,8 +59,16 @@ export default function Summary({ summary, call, contingencia, onContingencia })
 
   const ficha = summary.ficha || {};
   // O interlocutor pode não ser o titular do contrato (TT): nome e relação sempre em destaque.
-  const nome = ficha.nome_interlocutor || ficha.nome_relacionamento || "";
-  const relacao = ficha.relacao_tt || "";
+  // Nunca fica «Não identificado»: se a chamada não der o nome, usa-se o titular do Nexus.
+  const nomeChamada = ficha.nome_interlocutor || ficha.nome_relacionamento || "";
+  const nomeNexus = (call?.cliente_nome || "").trim();
+  const nome = nomeChamada || nomeNexus;
+  const mesmoNome =
+    Boolean(nomeChamada) &&
+    Boolean(nomeNexus) &&
+    nomeChamada.trim().toLowerCase() === nomeNexus.toLowerCase();
+  const relacao =
+    ficha.relacao_tt || (nomeNexus && !nomeChamada ? "Titular do contrato (TT)" : "");
   const rows = fichaRows(summary, call, { contingencia });
 
   const plain = ficha.id
@@ -134,18 +142,18 @@ export default function Summary({ summary, call, contingencia, onContingencia })
               nome ? "text-slate-50" : "text-slate-500"
             }`}
           >
-            {nome || "Não identificado"}
+            {nome || "—"}
           </p>
           <p className="text-[11px] text-sky-200 mt-0.5">
             <span className="text-sky-300/70">Relação com o TT:</span>{" "}
             {relacao || "não referida"}
           </p>
           {/* Dados lidos do Nexus: completam a ficha com o titular, o PN e a morada. */}
-          {(call?.cliente_nome || call?.cliente_pn || call?.cliente_morada) && (
+          {((nomeNexus && !mesmoNome) || call?.cliente_pn || call?.cliente_morada) && (
             <div className="mt-1.5 space-y-0.5 text-[11px] text-sky-200/90">
-              {call?.cliente_nome && (
+              {nomeNexus && !mesmoNome && (
                 <p>
-                  <span className="text-sky-300/70">Titular:</span> {call.cliente_nome}
+                  <span className="text-sky-300/70">Titular:</span> {nomeNexus}
                 </p>
               )}
               {call?.cliente_pn && (

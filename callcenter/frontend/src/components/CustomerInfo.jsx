@@ -251,7 +251,9 @@ export default function CustomerInfo({
           />
         </label>
         <label className="min-w-[110px] flex-1">
-          <span className="block text-[10px] uppercase tracking-wide text-slate-500">PN</span>
+          <span className="block text-[10px] uppercase tracking-wide text-slate-500">
+            PN (N.º P. N.)
+          </span>
           <input
             value={pn}
             onChange={(event) => setPn(event.target.value)}

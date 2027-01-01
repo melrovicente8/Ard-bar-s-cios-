@@ -219,10 +219,15 @@ encaminhamentos POPR/PIFE, contactos). Cada bloco começado por `## ` é uma ent
   um pedido pendente não deixar o cartão «a ler» para sempre.
 - O tesseract corre em `asyncio.to_thread`: enquanto lê a imagem a API continua a responder
   (transcrição e `/api/health`) — sem isso o healthcheck do compose falhava com 5 s de espera.
-- No Nexus o **PN está visível** e é o **NIF que aparece mascarado** (com asteriscos). O OCR lê o
-  PN pelo prefixo `PT…` (aceita `P T`, minúsculas e pontos) e, se o prefixo se perder, pelo campo
-  «PN»/«CPE»/«Ponto de entrega» (mesmo sem `PT`, com 14–24 dígitos). Um valor mascarado nunca é
-  guardado como PN — a validação é feita em `pn_valido` também para a resposta da IA.
+- No Nexus o **PN está visível** e é o **NIF que aparece mascarado** (com asteriscos). O campo
+  aparece como «Número P. N.» (ou «PN») e é o mesmo PN que preenche o cartão «Cliente (Nexus)».
+  O OCR lê o PN pelo prefixo `PT…` (aceita `P T`, minúsculas e pontos) e, se o prefixo se perder,
+  pelo campo «PN»/«Número P. N.»/«CPE»/«Ponto de entrega» (mesmo sem `PT`, com 14–24 dígitos). Um
+  valor mascarado nunca é guardado como PN — a validação é feita em `pn_valido` também para a
+  resposta da IA.
+- A ficha **nunca mostra «Não identificado»**: o nome do interlocutor vem da chamada; se a
+  chamada não o disser, usa-se o titular do Nexus (TT) e a relação fica «Titular do contrato
+  (TT)» (em `build_summary`/`summary_sem_ia` e, para fichas antigas, no ecrã).
 - O número da Talkdesk só é lido se a janela da chamada estiver visível — com «A Talkdesk já está
   aberta noutro separador» no ecrã não há número para ler.
 - Esses dados entram no prompt das sugestões e da ficha/resumo. O nome do cliente é o do

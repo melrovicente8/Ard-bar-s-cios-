@@ -35,7 +35,8 @@ export default function History({ calls, activeId, onOpen, onDelete }) {
                   <p className="text-[12px] font-medium text-slate-100 truncate">
                     {call.summary?.ficha?.nome_interlocutor ||
                       call.summary?.ficha?.nome_relacionamento ||
-                      "Cliente não identificado"}
+                      call.cliente_nome ||
+                      "—"}
                   </p>
                   <div className="flex items-center gap-1.5">
                     <span className="text-[11px] text-slate-300">
