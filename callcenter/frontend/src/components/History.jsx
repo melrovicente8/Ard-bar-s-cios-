@@ -1,5 +1,6 @@
 import React from "react";
 import { Clock, History as HistoryIcon, Trash2 } from "lucide-react";
+import { eAgente } from "../lib/agente";
 
 function duration(call) {
   if (!call.ended_at) return "em curso";
@@ -35,7 +36,7 @@ export default function History({ calls, activeId, onOpen, onDelete }) {
                   <p className="text-[12px] font-medium text-slate-100 truncate">
                     {call.summary?.ficha?.nome_interlocutor ||
                       call.summary?.ficha?.nome_relacionamento ||
-                      call.cliente_nome ||
+                      (eAgente(call.cliente_nome) ? "" : call.cliente_nome) ||
                       "—"}
                   </p>
                   <div className="flex items-center gap-1.5">

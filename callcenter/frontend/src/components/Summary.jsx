@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Check, ClipboardCopy, Eye, EyeOff, FileText } from "lucide-react";
 import { fichaText, fichaRows } from "../lib/ficha";
 import { copyText } from "../lib/clipboard";
+import { eAgente } from "../lib/agente";
 
 const sentimentStyle = {
   positivo: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
@@ -61,7 +62,8 @@ export default function Summary({ summary, call, contingencia, onContingencia })
   // O interlocutor pode não ser o titular do contrato (TT): nome e relação sempre em destaque.
   // Nunca fica «Não identificado»: se a chamada não der o nome, usa-se o titular do Nexus.
   const nomeChamada = ficha.nome_interlocutor || ficha.nome_relacionamento || "";
-  const nomeNexus = (call?.cliente_nome || "").trim();
+  // O nome do agente (cabeçalho do Nexus/Talkdesk) nunca é o nome do cliente.
+  const nomeNexus = eAgente(call?.cliente_nome) ? "" : (call?.cliente_nome || "").trim();
   const nome = nomeChamada || nomeNexus;
   const mesmoNome =
     Boolean(nomeChamada) &&

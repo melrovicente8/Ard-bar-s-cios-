@@ -232,6 +232,10 @@ encaminhamentos POPR/PIFE, contactos). Cada bloco começado por `## ` é uma ent
   aberta noutro separador» no ecrã não há número para ler.
 - Esses dados entram no prompt das sugestões e da ficha/resumo. O nome do cliente é o do
   titular do contrato: não é usado como nome do interlocutor sem a chamada o confirmar.
+- O nome do agente (o utilizador com sessão iniciada, no cabeçalho/menu do Nexus e da
+  Talkdesk) nunca é o cliente. O campo «Agente (eu)» guarda esse nome em `localStorage`
+  (`cc_agente`) e qualquer nome lido que lhe corresponda é descartado
+  (`callcenter/frontend/src/lib/agente.js`); os prompts de OCR também o mandam ignorar.
 
 ## Como verificar
 

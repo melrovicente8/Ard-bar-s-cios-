@@ -2,10 +2,13 @@ import React, { useEffect, useRef, useState } from "react";
 import { Building2, ClipboardPaste, ScanLine } from "lucide-react";
 import { api } from "../lib/api";
 import { fotograma } from "../lib/ecra";
+import { eAgente, guardarAgente, lerAgente } from "../lib/agente";
 
 // Junta o que já está guardado com o que foi lido. Devolve null quando não há nada
 // de novo. Um PN diferente significa outro cliente: aí os três campos são trocados.
 function juntarDados(atual, dados) {
+  // O nome do agente (cabeçalho do Nexus/Talkdesk) nunca é o nome do cliente.
+  if (eAgente(dados.cliente_nome)) dados = { ...dados, cliente_nome: "" };
   // Uma sigla lida por engano («TT») não conta como nome já preenchido.
   const guardado = atual.cliente_nome || "";
   const nome = /^[A-ZÀ-Ú]{1,3}$/.test(guardado) ? "" : guardado;
@@ -46,6 +49,7 @@ export default function CustomerInfo({
   const [mostrarTexto, setMostrarTexto] = useState(false);
   const [aColar, setAColar] = useState(false);
   const [estado, setEstado] = useState(""); // "" | "a-ler" | "lido"
+  const [agente, setAgente] = useState(lerAgente());
   const savedRef = useRef(saved);
   const ocupadoRef = useRef(false);
   const numeroRef = useRef(onNumero);
@@ -138,7 +142,9 @@ export default function CustomerInfo({
     }
     setAColar(true);
     try {
-      const dados = await api.extrairCliente(conteudo);
+      const lidos = await api.extrairCliente(conteudo);
+      // O texto copiado traz o cabeçalho do Nexus: o nome do agente não é o do cliente.
+      const dados = eAgente(lidos.cliente_nome) ? { ...lidos, cliente_nome: "" } : lidos;
       setNome(dados.cliente_nome || "");
       setPn(dados.cliente_pn || "");
       setMorada(dados.cliente_morada || "");
@@ -178,7 +184,8 @@ export default function CustomerInfo({
         notify?.("Ainda não consigo ver o separador partilhado — tenta outra vez.", "error");
         return;
       }
-      const dados = await api.lerEcra(imagem, 1);
+      const lidos = await api.lerEcra(imagem, 1);
+      const dados = eAgente(lidos.cliente_nome) ? { ...lidos, cliente_nome: "" } : lidos;
       if (dados.numero_contacto) numeroRef.current?.(dados.numero_contacto);
       if (dados.talkdesk_call_id) idRef.current?.(dados.talkdesk_call_id);
       const achou =
@@ -277,6 +284,19 @@ export default function CustomerInfo({
           />
         </label>
       </div>
+
+      <label className="mt-1.5 flex items-center gap-2">
+        <span className="text-[10px] uppercase tracking-wide text-slate-500">Agente (eu)</span>
+        <input
+          value={agente}
+          onChange={(event) => {
+            setAgente(event.target.value);
+            guardarAgente(event.target.value);
+          }}
+          placeholder="o teu nome — nunca conta como cliente"
+          className="w-[220px] rounded-lg border border-slate-800 bg-slate-950 px-2 py-0.5 text-[11px] text-slate-300 placeholder:text-slate-600 focus:border-emerald-500/40 focus:outline-none"
+        />
+      </label>
 
       {mostrarTexto ? (
         <div className="mt-2">

@@ -533,6 +533,8 @@ Devolve APENAS JSON válido, sem markdown, com esta forma:
   "morada": "morada completa numa só linha, ou ''"}}
 
 Regras: copia os valores tal como aparecem no texto, sem inventar nem completar.
+O nome do utilizador com sessão iniciada (cabeçalho, canto superior, menu do utilizador,
+«Bem-vindo», «Olá», «Sessão», «Sair») é o do agente e nunca é o nome do cliente: ignora-o.
 O PN começa por «PT» (ex.: PT0002000…); o campo «Número P. N.» é o mesmo PN. O NIF
 aparece mascarado com asteriscos e não é o PN.
 Se um dado não estiver no texto, devolve string vazia nesse campo."""
@@ -575,8 +577,10 @@ Devolve APENAS JSON válido, sem markdown, com esta forma:
   "numero": "número de telefone de quem está a ligar, só dígitos, ou ''",
   "id_chamada": "identificador/ID da chamada mostrado pela Talkdesk (letras e dígitos), ou ''"}}
 
-Regras: copia os valores tal como aparecem, sem inventar nem completar. Não uses o nome do
-agente. O número é o de quem liga (o contacto da chamada na Talkdesk), não um telefone da
+Regras: copia os valores tal como aparecem, sem inventar nem completar. O nome do utilizador
+com sessão iniciada (cabeçalho, canto superior, menu do utilizador, «Bem-vindo», «Olá»,
+«Sessão», «Sair») é o do agente e nunca é o nome do cliente: ignora-o. O número é o de quem
+liga (o contacto da chamada na Talkdesk), não um telefone da
 E-Redes nem um NIF. O PN está visível no Nexus e começa por «PT» (ex.: PT0002000…); o campo
 «Número P. N.» é o mesmo PN. O NIF aparece mascarado com asteriscos e não é o PN. O ID da
 chamada é o código que a Talkdesk

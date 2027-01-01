@@ -14,6 +14,7 @@ import { mascararNumero } from "./lib/numero";
 import { api } from "./lib/api";
 import { fichaText } from "./lib/ficha";
 import { copyText } from "./lib/clipboard";
+import { eAgente } from "./lib/agente";
 import { beep, beepEnd } from "./lib/beep";
 import { useCallAudio } from "./hooks/useCallAudio";
 import AudioSources from "./components/AudioSources";
@@ -409,7 +410,7 @@ export default function App() {
   const interlocutorName =
     shownFicha?.nome_interlocutor ||
     shownFicha?.nome_relacionamento ||
-    shownCall?.cliente_nome ||
+    (eAgente(shownCall?.cliente_nome) ? "" : shownCall?.cliente_nome) ||
     shownCall?.customer_name;
 
   // Número de entrada e ID da chamada na Talkdesk: ficam na chamada e na ficha.

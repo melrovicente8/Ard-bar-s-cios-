@@ -1,4 +1,5 @@
 import { mascararNumero } from "./numero";
+import { eAgente } from "./agente";
 
 // Campos da ficha de contacto, na ordem usada na app de registo de atendimento.
 // O nome do interlocutor e a relação com o TT aparecem em destaque, acima da ficha.
@@ -46,7 +47,8 @@ export function fichaText(summary, call, options) {
   if (!ficha.id) return "";
   // Nunca fica «Não identificado»: se a chamada não der o nome, usa-se o titular do Nexus.
   const nomeChamada = ficha.nome_interlocutor || ficha.nome_relacionamento || "";
-  const nome = nomeChamada || call?.cliente_nome || "";
+  const nomeNexus = eAgente(call?.cliente_nome) ? "" : call?.cliente_nome || "";
+  const nome = nomeChamada || nomeNexus;
   const relacao =
     ficha.relacao_tt || (!nomeChamada && nome ? "Titular do contrato (TT)" : "");
   return [
